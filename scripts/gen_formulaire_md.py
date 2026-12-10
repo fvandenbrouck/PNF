@@ -22,6 +22,7 @@ import datetime
 import json
 import re
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -67,7 +68,17 @@ FIELDS = {r["fid"]: r for r in sql(
     f"from _grist_Views_section_field f join _grist_Tables_column c on f.colRef=c.id where f.parentId={SID}")}
 
 # ----------------------------------------------------------------------------- tables de référence
-STRUCTURES = [(r["fields"]["code"], clean(r["fields"]["libelle"])) for r in recs("Structures")]
+
+
+def cle_tri(code):
+    """Ordre alphabétique sans tenir compte des accents ni de la casse, « 2 » avant « 10 »."""
+    s = unicodedata.normalize("NFD", code).encode("ascii", "ignore").decode().casefold()
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", s)]
+
+
+# même ordre que le menu du formulaire (option de tri « ascending » du champ Structure porteuse)
+STRUCTURES = sorted(((r["fields"]["code"], clean(r["fields"]["libelle"])) for r in recs("Structures")),
+                    key=lambda s: cle_tri(s[0]))
 AXES = {r["id"]: (clean(r["fields"]["libelle"]), clean(r["fields"]["description"])) for r in recs("Axes")}
 ACTIONS = [(r["fields"]["id_axe"], clean(r["fields"]["libelle"])) for r in recs("Actions_axes")]
 MODALITES = [clean(r["fields"]["libelle"]) for r in recs("Modalites")]
