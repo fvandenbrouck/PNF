@@ -45,7 +45,8 @@ details > summary { cursor:pointer; color:var(--navy); font-size:12px; margin-to
 dl { display:grid; grid-template-columns:minmax(120px,220px) minmax(0,1fr); gap:3px 10px; margin-top:6px; font-size:12px; }
 dt { color:var(--ink3); } dd { white-space:pre-wrap; overflow-wrap:anywhere; }
 .actions { position:sticky; bottom:0; background:var(--white); border-top:1px solid var(--border); padding:10px 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
-.empty { text-align:center; padding:50px 16px; } .empty p { font-weight:700; font-size:15px; }
+.actions[hidden] { display:none; }
+.empty { text-align:center; padding:50px 16px; }.empty p { font-weight:700; font-size:15px; }
 @media (max-width:560px) { dl { grid-template-columns:minmax(0,1fr); } .pub select { width:100%; } }
 </style>
 </head>
