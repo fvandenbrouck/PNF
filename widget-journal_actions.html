@@ -35,7 +35,9 @@
 <!-- Version v62 : correctif — le statut de l'action est reconnu qu'onRecords fournisse l'identifiant ou le libellé affiché -->
 <!-- Version v63 : onglet « Date des sessions » (entre Courrier recteurs et Programme) — table Dates_sessions : une ligne par date (début, présentiel/distanciel, modalité de durée, nb de jours, lieu si présentiel, présents, commentaire, validée) ; le bilan (nb de sessions, présents moyens, journées stagiaires, taux) ne compte que les dates validées ; les dates quittent la fiche logistique du Bilan -->
 <!-- Version v64 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) -->
+<!-- Version v65 : onglet « Date des sessions » renommé « Sessions » ; jauge et inscrits GAIA saisis par session ; bilan de l'action calculé (9 indicateurs), COPIL comptés depuis le journal (bilan-calculs.js) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -270,9 +272,25 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .sd-intro { margin-bottom:8px; line-height:1.5; }
 .sd-summary { font-family:'DM Mono',monospace; font-size:10px; color:var(--ink3); margin-bottom:8px; min-height:12px; }
 .sd-empty { font-size:12px; color:var(--ink3); padding:10px 2px; }
-.sd-row { grid-template-columns:repeat(5,minmax(0,1fr)); align-items:end; }
+.session-line.sd-row { display:block; padding:0; }
+.sd-list { counter-reset:sess; }
+.sd-num::before { counter-increment:sess; content:counter(sess); }
+.sd-line, .sd-total, .sd-cols { display:grid; grid-template-columns:minmax(190px,1fr) repeat(3,62px) repeat(2,64px) 50px 128px; gap:6px; align-items:center; padding:8px 10px; }
+.sd-line { width:100%; border:0; background:none; text-align:left; cursor:pointer; border-radius:8px; font-family:'DM Sans',sans-serif; font-size:12px; color:var(--ink); }
+.sd-line:hover { background:var(--navy-l); }
+.sd-cols { padding-top:0; padding-bottom:4px; border:1px solid transparent; font-family:'DM Mono',monospace; font-size:8.5px; color:var(--ink3); text-transform:uppercase; }
+.sd-total { border:1px solid var(--border); border-radius:8px; background:var(--navy-l); font-weight:700; font-size:12px; margin-top:8px; }
+.sd-n { text-align:right; font-variant-numeric:tabular-nums; }
+.sd-sub { display:block; font-size:10.5px; color:var(--ink3); font-weight:400; }
+.sd-body { display:none; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; align-items:end; padding:10px; border-top:1px solid var(--border); background:var(--bg); border-radius:0 0 8px 8px; }
+.sd-row.is-open .sd-body { display:grid; }
+.sd-group { grid-column:1 / -1; font-family:'DM Mono',monospace; font-size:9px; color:var(--ink3); text-transform:uppercase; letter-spacing:.08em; font-weight:700; }
+.sd-effectif input { border-color:var(--navy); font-weight:600; }
+.sd-badge { white-space:nowrap; }
+.sd-badge.todo { background:var(--orange-bg); color:var(--orange); }
+.sd-badge.ok { background:var(--green-bg); color:var(--green); }
 .sd-row.is-valid { border-color:var(--green); background:rgba(168,221,216,.12); }
-.sd-head, .sd-comment, .sd-actions, .sd-msg { grid-column:1 / -1; }
+.sd-comment, .sd-actions, .sd-msg { grid-column:1 / -1; }
 .sd-field { min-width:0; display:flex; flex-direction:column; gap:4px; }
 .sd-field label { font-family:'DM Mono',monospace; font-size:9px; color:var(--ink3); text-transform:uppercase; letter-spacing:.06em; }
 .sd-field label .opt { text-transform:none; letter-spacing:0; }
@@ -282,7 +300,18 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .sd-actions { display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
 .sd-msg { min-height:14px; }
 .msg.warn { color:var(--orange); }
-@media (max-width:820px) { .session-line, .sd-row { grid-template-columns:1fr; } .session-label { padding-bottom:0; } }
+@media (max-width:820px) {
+  .session-line, .sd-body { grid-template-columns:1fr; } .session-label { padding-bottom:0; }
+  .sd-line, .sd-total { grid-template-columns:repeat(3,1fr); }
+  .sd-line > :first-child, .sd-total > :first-child { grid-column:1 / -1; }
+  .sd-cols { display:none; }
+  .sd-n { text-align:left; }
+  .sd-n[data-l]::before { content:attr(data-l); display:block; font-size:8.5px; text-transform:uppercase; color:var(--ink3); font-weight:400; }
+}
+.bilan-groups { display:flex; flex-wrap:wrap; gap:14px; }
+.bilan-group { flex:1 1 280px; }
+.bilan-group .bilan-indicators { grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); }
+.bilan-indicator .sub { font-size:10px; color:var(--ink3); }
 
 #loader { position:fixed; inset:0; background:rgba(247,245,242,.92); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:14px; z-index:500; }
 #loader.hidden { display:none; }
@@ -416,7 +445,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-journal-actions] v62 statut de l\'action reconnu par identifiant ou libellé chargé');
+console.info('[widget-journal-actions] v65 sessions et bilan quantitatif chargé');
 let ALL = [], FILTERED = [], CURRENT_ACTION = null, selectedId = null, EDITING_JOURNAL_ID = null;
 let CONTACT_ROWS = [], CONTACT_SUIVI_ROWS = [], CHEFFERIE_ROWS = [], LIEU_ROWS = [], MODALITEX_ROWS = [], STATUS_ROWS = [], JOURNAL_ROWS = [], SESSION_ROWS = [], DATES_ROWS = [];
 let CONTACT_MAP = {}, CONTACT_ID_BY_LABEL = {}, CONTACT_ID_BY_NORM_LABEL = {}, CHEFFERIE_MAP = {}, CHEFFERIE_ID_BY_LABEL = {}, LIEU_MAP = {}, MODALITEX_MAP = {}, STATUS_MAP = {}, STATUS_ID_BY_LABEL = {};
@@ -675,17 +704,14 @@ function avancementFormHtml(a){ return `<div class="avancement-form">${avancemen
 function toggleAvancementExclusive(key, type){ const done=document.getElementById(`adv-done-${key}`); const na=document.getElementById(`adv-na-${key}`); if(type==='done' && done && done.checked && na) na.checked=false; if(type==='na' && na && na.checked && done) done.checked=false; }
 function getActionRef(row){ return refId(row.Action, ACTION_TABLE); }
 function getSessionForAction(actionId){ return SESSION_ROWS.find(s=>String(getActionRef(s))===String(actionId)); }
-function getAlerteData(session){
-  if(!session) return false;
-  const keys=['AlerteData','AlertData','Alerte_Data','Alert_Data','alerteData','alertData','alerte_data','alert_data'];
-  for(const k of keys){
-    if(Object.prototype.hasOwnProperty.call(session,k)) return boolValue(session[k]);
-  }
-  return false;
+// ⚠️ : action clôturée (dernier statut de suivi), ni annulée, ni fusionnée, ni reportée, dont le bilan est incomplet.
+function bilanIncomplet(a){
+  if(!a || !norm(statusTextFromEntry(latestJournal(a.id))).includes('clotur')) return false;
+  if(['annul','fusionn','report'].some(k=>norm(getStatutActionLabel(a)).includes(k))) return false;
+  return PNFBilan.manques(bilanAction(a.id)).length > 0;
 }
 function alerteDataChipHtml(a){
-  const session=getSessionForAction(a && a.id);
-  return getAlerteData(session) ? '<span class="tag-alert-data" title="Données utiles au bilan incomplètes">⚠️</span>' : '';
+  return bilanIncomplet(a) ? '<span class="tag-alert-data" title="Données utiles au bilan incomplètes">⚠️</span>' : '';
 }
 function getJournalForAction(actionId){ return JOURNAL_ROWS.filter(j=>String(getActionRef(j))===String(actionId)).sort((a,b)=>dateSortValue(b.Date)-dateSortValue(a.Date)); }
 function isCopilEntry(j){ return String((j && j.Type_entree) || '').trim()==='COPIL'; }
@@ -728,10 +754,9 @@ function sessionNb(actionId){ const n=validatedDates(actionId).length; return n?
 function sessionStructuredDates(actionId){ return datesForAction(actionId).map((d,i)=>{ let m=dateModaliteLabel(d); if(m && isPlusieursJourneesLabel(m)) m=`${m} (${d.NbJours||'?'} j.)`; return [`Session ${i+1}`, formatDateValue(d.Date), d.Mode, m, dateLieuLabel(d), boolValue(d.Validee)?'validée':'prévisionnelle'].filter(Boolean).join(' · '); }); }
 function sessionStructuredLieux(actionId){ return [...new Set(datesForAction(actionId).map(dateLieuLabel).filter(Boolean))]; }
 function sessionStructuredModalites(actionId){ return [...new Set(datesForAction(actionId).map(dateModaliteLabel).filter(Boolean))]; }
-function datesStats(actionId){
-  const ds=validatedDates(actionId); let totalPresents=0, journeesStagiaires=0;
-  ds.forEach(d=>{ const p=parseNum(d.Presents)||0; totalPresents+=p; journeesStagiaires+=p*sessionLineCoefficient(dateModaliteLabel(d), d.NbJours); });
-  return { filledDates:ds.length, totalPresents, journeesStagiaires };
+// Calculs communs (bilan-calculs.js) appliqués aux données de l'action.
+function bilanAction(actionId){
+  return PNFBilan.action({ dates:datesForAction(actionId), modalite:dateModaliteLabel, journal:getJournalForAction(actionId), suivi:getSessionForAction(actionId) });
 }
 function modaliteXLabel(r){ return firstText(r,['modalite','Modalite','Modalité','libelle','Libelle','Libellé','label','Label','nom','Nom']); }
 
@@ -742,55 +767,27 @@ function parseNum(v){
   return Number.isFinite(n)?n:null;
 }
 function toGristNumberOrNull(v){ const n=parseNum(v); return n===null?null:n; }
-function formatNumber(v, digits=0){ const n=parseNum(v); return n===null?'—':new Intl.NumberFormat('fr-FR',{maximumFractionDigits:digits, minimumFractionDigits:digits?0:0}).format(n); }
-function formatPercentValue(v){ const n=parseNum(v); if(n===null) return '—'; const pct=Math.abs(n)<=1?n*100:n; return new Intl.NumberFormat('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1}).format(pct)+' %'; }
 function isPlusieursJourneesLabel(label){ return norm(label).includes('plusieurs'); }
-function modaliteCoefficient(label){ const s=norm(label); if(!s) return 0; if(s.includes('journee entiere')) return 1; if(s.includes('webinaire') || s.includes('1/2') || s.includes('demi')) return 0.5; if(isPlusieursJourneesLabel(label)) return 0; return 1; }
-function sessionLineCoefficient(label, nbJoursRaw){ if(isPlusieursJourneesLabel(label)){ const n=parseNum(nbJoursRaw); return n && n>0 ? n : 0; } return modaliteCoefficient(label); }
-function getSessionFormSnapshot(){
-  const st=datesStats(CURRENT_ACTION && CURRENT_ACTION.id);
-  const out={ nb:st.filledDates||null, nombreCopil:parseNum(document.getElementById('s-nb-copil')?.value), participantsPrevus:parseNum(document.getElementById('s-participants-prevus')?.value), inscritsGaia:parseNum(document.getElementById('s-inscrits-gaia')?.value), totalPresents:st.totalPresents, filledDates:st.filledDates, journeesStagiaires:st.journeesStagiaires };
-  out.presentsMoyen = out.filledDates ? out.totalPresents / out.filledDates : null;
-  out.tauxGaia = out.inscritsGaia && out.presentsMoyen!==null ? out.presentsMoyen / out.inscritsGaia : null;
-  out.tauxPrevu = out.participantsPrevus && out.presentsMoyen!==null ? out.presentsMoyen / out.participantsPrevus : null;
-  return out;
+const bilanTuile=(v,l,sub)=>`<div class="bilan-indicator"><span class="label">${l}</span><span class="value">${v}</span>${sub?`<span class="sub">${sub}</span>`:''}</div>`;
+const etoile=bloc=>bloc?'<span title="Total saisi pour l’ensemble de l’action, sans détail par session">*</span>':'';
+// Anciennes saisies au niveau de l'action encore utilisées, ou en attente d'une session validée.
+function ancienneSaisieHtml(b){
+  const t=b.total, n=v=>PNFBilan.nombre(v,0);
+  const bloc=[t.jaugeBloc!==null?`jauge ${n(t.jaugeBloc)}`:'', t.inscritsBloc!==null?`inscrits GAIA ${n(t.inscritsBloc)}`:''].filter(Boolean).join(', ');
+  if(bloc) return `<div class="help">* Total saisi pour l’ensemble de l’action (${bloc}) : compté dans le total, mais pas dans les taux. Saisir le détail par session, à partir de GAIA, pour le remplacer.</div>`;
+  const attente=[b.ancien.jauge!==null?`jauge ${n(b.ancien.jauge)}`:'', b.ancien.inscrits!==null?`inscrits GAIA ${n(b.ancien.inscrits)}`:''].filter(Boolean).join(', ');
+  return attente && !t.sessions ? `<div class="help">Ancienne saisie pour l’action (${attente}) : elle sera reprise dès qu’une session sera validée.</div>` : '';
 }
-function getSessionComputed(session, actionId){
-  const st=datesStats(actionId);
-  const participantsPrevus=parseNum(session&&session.Participants_prevus);
-  const inscritsGaia=parseNum(session&&session.Inscrits_GAIA);
-  const presentsMoyen=st.filledDates ? st.totalPresents / st.filledDates : null;
-  return {
-    nombreCopil: parseNum(session&&session.Nombre_COPIL),
-    participantsPrevus,
-    inscritsGaia,
-    filledDates: st.filledDates,
-    totalPresents: st.totalPresents,
-    presentsMoyen,
-    journeesStagiaires: st.journeesStagiaires,
-    tauxGaia: inscritsGaia && presentsMoyen!==null ? presentsMoyen / inscritsGaia : null,
-    tauxPrevu: participantsPrevus && presentsMoyen!==null ? presentsMoyen / participantsPrevus : null
-  };
+function bilanIndicatorsHtml(){
+  const b=bilanAction(CURRENT_ACTION && CURRENT_ACTION.id), t=b.total, nb=v=>esc(PNFBilan.nombre(v)), pc=v=>esc(PNFBilan.taux(v));
+  const prev=t.previsionnelles?`+ ${t.previsionnelles} prévisionnelle${t.previsionnelles>1?'s':''}`:'validées';
+  return `<div id="bilan-indicators"><div class="bilan-groups">
+    <div class="bilan-group"><div class="section-title">Activité</div><div class="bilan-indicators">${bilanTuile(nb(t.copil),'COPIL','depuis le journal')}${bilanTuile(nb(t.sessions),'Sessions',prev)}${bilanTuile(nb(t.jours),'Jours de formation')}</div></div>
+    <div class="bilan-group"><div class="section-title">Effectifs</div><div class="bilan-indicators">${bilanTuile(nb(t.jauge)+etoile(t.jaugeBloc!==null),'Participants prévus (jauge)')}${bilanTuile(nb(t.inscrits)+etoile(t.inscritsBloc!==null),'Inscrits GAIA')}${bilanTuile(nb(t.presents),'Présents')}${bilanTuile(nb(t.js),'Journées stagiaires')}</div></div>
+    <div class="bilan-group"><div class="section-title">Taux</div><div class="bilan-indicators">${bilanTuile(pc(t.pi),'Présents / inscrits GAIA')}${bilanTuile(pc(t.pj),'Présents / jauge')}</div></div>
+  </div><div class="help">Présents saisis : ${t.presentsSaisis} session${t.presentsSaisis>1?'s':''} sur ${t.tenues} tenue${t.tenues>1?'s':''}. Chaque taux porte sur les seules sessions où les deux chiffres sont saisis.</div>${ancienneSaisieHtml(b)}</div>`;
 }
-function bilanIndicatorsHtml(session){
-  const c=getSessionComputed(session, CURRENT_ACTION && CURRENT_ACTION.id);
-  return `<div class="bilan-indicators" id="bilan-indicators">
-    <div class="bilan-indicator"><span class="label">Total présents</span><span class="value" id="bi-total-presents">${esc(formatNumber(c.totalPresents))}</span></div>
-    <div class="bilan-indicator"><span class="label">Présents moyens</span><span class="value" id="bi-presents-moyen">${esc(formatNumber(c.presentsMoyen,1))}</span></div>
-    <div class="bilan-indicator"><span class="label">Journées stagiaires</span><span class="value" id="bi-journees-stagiaires">${esc(formatNumber(c.journeesStagiaires,1))}</span></div>
-    <div class="bilan-indicator"><span class="label">Taux présence GAIA</span><span class="value" id="bi-taux-gaia">${esc(formatPercentValue(c.tauxGaia))}</span></div>
-    <div class="bilan-indicator"><span class="label">Taux présence / prévus</span><span class="value" id="bi-taux-prevu">${esc(formatPercentValue(c.tauxPrevu))}</span></div>
-  </div>`;
-}
-function updateBilanIndicators(){
-  const c=getSessionFormSnapshot();
-  const set=(id,val)=>{ const el=document.getElementById(id); if(el) el.textContent=val; };
-  set('bi-total-presents', formatNumber(c.totalPresents));
-  set('bi-presents-moyen', formatNumber(c.presentsMoyen,1));
-  set('bi-journees-stagiaires', formatNumber(c.journeesStagiaires,1));
-  set('bi-taux-gaia', formatPercentValue(c.tauxGaia));
-  set('bi-taux-prevu', formatPercentValue(c.tauxPrevu));
-}
+function updateBilanIndicators(){ const el=document.getElementById('bilan-indicators'); if(el && CURRENT_ACTION) el.outerHTML=bilanIndicatorsHtml(); }
 
 
 async function fetchSafe(name){ try { return await grist.docApi.fetchTable(name); } catch(e) { console.warn('[journal] table inaccessible:', name, e); return {id:[]}; } }
@@ -970,7 +967,7 @@ function cardHtml(a,i){
 function openModal(id){ const a=ALL.find(x=>x.id===id); if(!a) return; CURRENT_ACTION=a; selectedId=id; document.querySelectorAll('.card').forEach(el=>el.classList.toggle('selected',+el.dataset.id===id)); document.getElementById('modal-title').textContent=getTitre(a); const annee=getAnnee(a); const volet=getVolet(a); const code=getCodeGaia(a); document.getElementById('modal-meta').innerHTML=`<div class="modal-meta-line"><div class="modal-meta-left">${annee?`<span class="tag tag-year">${esc(annee)}</span>`:''}${voletChipHtml(volet)}${journeeIGChipHtml(a)}</div><div class="modal-meta-center">${statutSuiviChipHtml(a)}${alerteDataChipHtml(a)}</div><div class="modal-meta-right">${code?`<span class="tag tag-code">${esc(code)}</span>`:''}${nextCopilChipHtml(a)}</div></div>`; buildModal(); document.getElementById('overlay').classList.remove('hidden'); }
 function closeModal(e){ if(e && e.target!==document.getElementById('overlay')) return; document.getElementById('overlay').classList.add('hidden'); CURRENT_ACTION=null; }
 function buildModal(){ const a=CURRENT_ACTION; const session=getSessionForAction(a.id); const entries=getJournalForAction(a.id); document.getElementById('modal-body').innerHTML=`
-  <div class="tabs"><button class="tab-btn active" onclick="showTab('pilotage')" id="tab-btn-pilotage">Pilotage</button><button class="tab-btn" onclick="showTab('journal')" id="tab-btn-journal">Journal de bord / COPIL</button><button class="tab-btn" onclick="showTab('courrier')" id="tab-btn-courrier">Courrier recteurs</button><button class="tab-btn" onclick="showTab('sessions')" id="tab-btn-sessions">Date des sessions</button><button class="tab-btn" onclick="showTab('programme')" id="tab-btn-programme">Programme</button><button class="tab-btn" onclick="showTab('bilan')" id="tab-btn-bilan">Bilan</button></div>
+  <div class="tabs"><button class="tab-btn active" onclick="showTab('pilotage')" id="tab-btn-pilotage">Pilotage</button><button class="tab-btn" onclick="showTab('journal')" id="tab-btn-journal">Journal de bord / COPIL</button><button class="tab-btn" onclick="showTab('courrier')" id="tab-btn-courrier">Courrier recteurs</button><button class="tab-btn" onclick="showTab('sessions')" id="tab-btn-sessions">Sessions</button><button class="tab-btn" onclick="showTab('programme')" id="tab-btn-programme">Programme</button><button class="tab-btn" onclick="showTab('bilan')" id="tab-btn-bilan">Bilan</button></div>
   <div class="tab-panel active" id="tab-pilotage"><div><div class="section-title">Identité et responsabilité</div><div class="box">${pilotageIdentityHtml(a)}${pilotageRefsFormHtml(a)}</div></div><div><div class="section-title">Objectif</div><div class="box description">${esc(getObjectif(a)||'—')}</div></div><div><div class="section-title">État d’avancement</div><div class="box">${avancementFormHtml(a)}</div></div></div>
   <div class="tab-panel" id="tab-journal"><div><div class="section-title">Nouvelle entrée de journal</div><div class="box">${journalFormHtml()}</div></div><div><div class="section-title">Historique du suivi</div><div class="history">${entries.length?entries.map(historyItemHtml).join(''):'<div class="box help">Aucune entrée de journal pour cette action.</div>'}</div></div></div>
   <div class="tab-panel" id="tab-courrier">${linkTabPanelHtml('courrier','Version définitive du courrier recteur', a)}</div>
@@ -1040,29 +1037,58 @@ function defaultStatusLabel(){ return Object.values(STATUS_MAP).find(label=>norm
 function optionsStatus(selectedLabel){ return Object.entries(STATUS_MAP).map(([id,label])=>`<option value="${esc(label)}"${label===selectedLabel?' selected':''}>${esc(label)}</option>`).join(''); }
 function optionsModaliteX(selected){ return MODALITEX_ROWS.map(r=>`<option value="${r.id}"${String(r.id)===String(selected)?' selected':''}>${esc(modaliteXLabel(r))}</option>`).join(''); }
 function optionsLieux(selected){ return LIEU_ROWS.map(r=>`<option value="${r.id}"${String(r.id)===String(selected)?' selected':''}>${esc(lieuLabel(r))}</option>`).join(''); }
-// ===== Onglet « Date des sessions » (table Dates_sessions) =====
+// ===== Onglet « Sessions » (table Dates_sessions) =====
 let SD_SEQ=0;
+const SD_OPEN=new Set();
 function sdIsNew(key){ return String(key).startsWith('new-'); }
 function sdSummaryText(actionId){ const ds=datesForAction(actionId); const v=ds.filter(d=>boolValue(d.Validee)).length; if(!ds.length) return ''; return `${ds.length} date${ds.length>1?'s':''} · ${v} validée${v>1?'s':''} · ${ds.length-v} prévisionnelle${ds.length-v>1?'s':''}`; }
+// Ligne repliée d'une session : organisation à gauche, effectifs et taux à droite, état de la saisie.
+function sdHeadHtml(d, key, calc){
+  const open=SD_OPEN.has(key);
+  const n=(label,v)=>`<span class="sd-n" data-l="${label}">${v}</span>`;
+  if(!d) return `<span><strong>${open?'▾':'▸'} Session <span class="sd-num"></span> · à saisir</strong></span>${n('Jauge','—')}${n('Inscrits','—')}${n('Présents','—')}${n('Prés./inscr.','—')}${n('Prés./jauge','—')}${n('J. stag.','—')}<span class="sd-n"><span class="sd-badge prov">Nouvelle</span></span>`;
+  const s=calc || {};
+  const modalite=dateModaliteLabel(d), plus=isPlusieursJourneesLabel(modalite);
+  const sous=[d.Mode, modalite && plus ? `${modalite} (${d.NbJours||'?'} j.)` : modalite, dateLieuLabel(d)].filter(Boolean).join(' · ');
+  const etat=!s.validee ? ['prov','Prévisionnelle'] : !d.Mode ? ['todo','Mode à compléter'] : s.jauge==null && s.tenue ? ['todo','Jauge à saisir'] : s.presents==null ? (s.tenue?['todo','Présents à saisir']:['prov','À venir']) : s.inscrits==null ? ['todo','Inscrits à saisir'] : ['ok','Complète'];
+  return `<span><strong>${open?'▾':'▸'} Session <span class="sd-num"></span> · ${esc(formatDateValue(d.Date)||'date à saisir')}</strong><span class="sd-sub">${esc(sous)}</span></span>${n('Jauge',esc(PNFBilan.nombre(s.jauge,0)))}${n('Inscrits',esc(PNFBilan.nombre(s.inscrits,0)))}${n('Présents',esc(PNFBilan.nombre(s.presents,0)))}${n('Prés./inscr.',esc(PNFBilan.taux(s.pi)))}${n('Prés./jauge',esc(PNFBilan.taux(s.pj)))}${n('J. stag.',esc(PNFBilan.nombre(s.js)))}<span class="sd-n"><span class="sd-badge ${etat[0]}">${etat[1]}</span></span>`;
+}
+function sdTotalHtml(actionId){
+  const b=bilanAction(actionId), t=b.total, n=(label,v)=>`<span class="sd-n" data-l="${label}">${v}</span>`;
+  return `<div class="sd-total"><span>Total · ${t.sessions} session${t.sessions>1?'s':''} validée${t.sessions>1?'s':''}</span>${n('Jauge',esc(PNFBilan.nombre(t.jauge,0))+etoile(t.jaugeBloc!==null))}${n('Inscrits',esc(PNFBilan.nombre(t.inscrits,0))+etoile(t.inscritsBloc!==null))}${n('Présents',esc(PNFBilan.nombre(t.presents,0)))}${n('Prés./inscr.',esc(PNFBilan.taux(t.pi)))}${n('Prés./jauge',esc(PNFBilan.taux(t.pj)))}${n('J. stag.',esc(PNFBilan.nombre(t.js)))}<span class="sd-n" title="Sessions tenues dont les présents sont saisis">${t.presentsSaisis}/${t.tenues}</span></div>${ancienneSaisieHtml(b)}`;
+}
 function sdRowHtml(d, key){
   const isNew=!d;
   const dateV=toInputDate(d&&d.Date);
   const mode=(d&&d.Mode)||'';
   const m=refId(d&&d.Modalite,'ModaliteX'); const l=refId(d&&d.Lieu,'Lieux');
-  const nbJ=d&&d.NbJours; const p=d&&d.Presents;
+  const nbJ=d&&d.NbJours;
+  const b=CURRENT_ACTION ? bilanAction(CURRENT_ACTION.id) : null;
+  const s=d && b ? b.seances.find(x=>String(x.id)===String(d.id)) : null;
+  // Nouvelle session : jauge préremplie avec celle de la précédente.
+  const jaugePrec=isNew && b ? [...b.seances].reverse().find(x=>x.jauge!==null)?.jauge : null;
+  const jauge=s ? (s.herite.jauge ? s.jauge : d.Jauge) : jaugePrec;
+  const inscrits=s ? (s.herite.inscrits ? s.inscrits : d.Inscrits_GAIA) : null;
+  const p=d&&d.Presents;
+  const herite=s && (s.herite.jauge || s.herite.inscrits);
   const modLabel=m?(MODALITEX_MAP[String(m)]||''):'';
   const plus=isPlusieursJourneesLabel(modLabel);
   const valid=!!d && boolValue(d.Validee);
   const comm=(d&&d.Commentaire)||'';
   const needMode=!isNew && !mode;
-  return `<div class="session-line sd-row${valid?' is-valid':''}" id="sd-row-${key}">
-    <div class="sd-head"><span class="sd-badge ${valid?'valid':'prov'}">${valid?'Validée':(isNew?'Nouvelle date':'Prévisionnelle')}</span></div>
+  const champ=(id,label,v)=>`<div class="sd-field sd-effectif"><label>${label}</label><input id="${id}-${key}" type="number" min="0" step="1" value="${esc(v||v===0?v:'')}" placeholder="—"></div>`;
+  return `<div class="session-line sd-row${valid?' is-valid':''}${SD_OPEN.has(key)?' is-open':''}" id="sd-row-${key}" data-key="${key}">
+    <button type="button" class="sd-line" id="sd-head-${key}" aria-expanded="${SD_OPEN.has(key)}" onclick="sdToggle('${key}')">${sdHeadHtml(d,key,s)}</button>
+    <div class="sd-body">
+    <div class="sd-group">Organisation</div>
     <div class="sd-field"><label>Date de début</label><input id="sd-date-${key}" type="date" value="${esc(dateV)}"></div>
     <div class="sd-field"><label>Mode</label><select id="sd-mode-${key}" onchange="sdModeChange('${key}')"><option value="">—</option>${SD_MODES.map(x=>`<option value="${x}"${x===mode?' selected':''}>${x}</option>`).join('')}</select></div>
     <div class="sd-field"><label>Modalité (durée)</label><div class="session-modalite-wrap"><select id="sd-modalite-${key}" onchange="sdModaliteChange('${key}')"><option value="">—</option>${optionsModaliteX(m)}</select><button type="button" class="chip-nbjours" id="sd-nbjours-chip-${key}" style="${plus?'':'display:none'}" onclick="openNbJoursModal('${key}')">${plus?esc(nbJ||'?')+' j.':''}</button></div></div>
     <input type="hidden" id="sd-nbjours-${key}" value="${esc(nbJ??'')}">
     <div class="sd-field" id="sd-lieu-wrap-${key}" style="${mode==='Présentiel'?'':'display:none'}"><label>Lieu</label><select id="sd-lieu-${key}"><option value="">—</option>${optionsLieuxSurPlace(l)}</select></div>
-    <div class="sd-field"><label>Présents</label><input id="sd-presents-${key}" type="number" min="0" step="1" value="${esc(p??'')}" placeholder="—"></div>
+    <div class="sd-group">Effectifs</div>
+    ${champ('sd-jauge','Jauge de départ',jauge)}${champ('sd-inscrits','Inscrits GAIA',inscrits)}${champ('sd-presents','Présents',p)}
+    ${herite?'<div class="sd-msg msg">Reprise de l’ancienne saisie de l’action : « Enregistrer » la rattache à cette session.</div>':''}
     <div class="sd-field sd-comment"><label>Commentaire <span class="opt">(facultatif)</span></label><input id="sd-comment-${key}" type="text" value="${esc(comm)}" placeholder="Message ou précision sur cette date"></div>
     <div class="sd-actions">
       <button type="button" class="btn btn-primary" onclick="sdSave('${key}')">Enregistrer</button>
@@ -1070,23 +1096,36 @@ function sdRowHtml(d, key){
       <button type="button" class="btn-clear-session" onclick="sdDelete('${key}')">Supprimer</button>
     </div>
     <div class="sd-msg msg${needMode?' warn':''}" id="sd-msg-${key}">${needMode?'Mode (présentiel / distanciel) à compléter.':''}</div>
+    </div>
   </div>`;
+}
+function sdToggle(key){
+  SD_OPEN.has(key) ? SD_OPEN.delete(key) : SD_OPEN.add(key);
+  const row=document.getElementById(`sd-row-${key}`); if(!row) return;
+  const open=SD_OPEN.has(key);
+  row.classList.toggle('is-open',open);
+  const head=document.getElementById(`sd-head-${key}`);
+  head.setAttribute('aria-expanded',open);
+  const chevron=head.querySelector('strong'); if(chevron) chevron.firstChild.textContent=chevron.firstChild.textContent.replace(/^[▸▾]/,open?'▾':'▸');
 }
 // Le lieu « À distance » de la table Lieux est remplacé par le mode Distanciel : il n'est plus proposé en présentiel.
 function optionsLieuxSurPlace(selected){ return LIEU_ROWS.filter(r=>!norm(lieuLabel(r)).includes('a distance') || String(r.id)===String(selected)).map(r=>`<option value="${r.id}"${String(r.id)===String(selected)?' selected':''}>${esc(lieuLabel(r))}</option>`).join(''); }
 function sessionsTabHtml(a){
   const ds=datesForAction(a.id);
-  return `<div><div class="section-title">Date des sessions</div><div class="box">
-    <div class="help sd-intro">Une ligne par session. Pour une session sur plusieurs journées consécutives, indiquer le <strong>premier jour</strong>. Le lieu n’est demandé qu’en présentiel. Une date <strong>validée</strong> est comptée dans le bilan ; une date non validée reste une prévision (visible dans le calendrier, hors bilan).</div>
+  return `<div><div class="section-title">Sessions</div><div class="box">
+    <div class="help sd-intro">Une ligne par session : cliquer pour saisir. Les taux et les journées stagiaires se calculent seuls. Pour une session sur plusieurs journées consécutives, indiquer le <strong>premier jour</strong>. Seules les sessions <strong>validées</strong> comptent dans le bilan ; les autres restent des prévisions (visibles dans le calendrier).</div>
     <div class="sd-summary" id="sd-summary">${esc(sdSummaryText(a.id))}</div>
-    <div class="session-lines" id="sd-list">${ds.map(d=>sdRowHtml(d,String(d.id))).join('')}</div>
-    <div class="sd-empty" id="sd-empty" style="${ds.length?'display:none':''}">Aucune date de session pour cette action.</div>
-    <button type="button" class="btn btn-add-date" onclick="sdAdd()">+ Ajouter une date</button>
+    <div class="sd-cols"><span>Session</span><span class="sd-n">Jauge</span><span class="sd-n">Inscrits</span><span class="sd-n">Présents</span><span class="sd-n">Prés./ inscr.</span><span class="sd-n">Prés./ jauge</span><span class="sd-n">J. stag.</span><span></span></div>
+    <div class="session-lines sd-list" id="sd-list">${ds.map(d=>sdRowHtml(d,String(d.id))).join('')}</div>
+    <div class="sd-empty" id="sd-empty" style="${ds.length?'display:none':''}">Aucune session pour cette action.</div>
+    <div id="sd-totals">${sdTotalHtml(a.id)}</div>
+    <button type="button" class="btn btn-add-date" onclick="sdAdd()">+ Ajouter une session</button>
   </div></div>`;
 }
 function sdAdd(){
   const key=`new-${++SD_SEQ}`;
   const list=document.getElementById('sd-list'); if(!list) return;
+  SD_OPEN.add(key);
   list.insertAdjacentHTML('beforeend', sdRowHtml(null,key));
   const empty=document.getElementById('sd-empty'); if(empty) empty.style.display='none';
   document.getElementById(`sd-date-${key}`)?.focus();
@@ -1148,7 +1187,9 @@ async function refreshDatesRows(){
 function sdRefreshSummary(){
   if(!CURRENT_ACTION) return;
   const sum=document.getElementById('sd-summary'); if(sum) sum.textContent=sdSummaryText(CURRENT_ACTION.id);
-  const nb=document.getElementById('s-nb'); if(nb) nb.value=sessionNb(CURRENT_ACTION.id);
+  const b=bilanAction(CURRENT_ACTION.id);
+  document.querySelectorAll('#sd-list .sd-row').forEach(el=>{ const k=el.dataset.key; const row=DATES_ROWS.find(r=>String(r.id)===k); if(!row) return; const head=document.getElementById(`sd-head-${k}`); if(head) head.innerHTML=sdHeadHtml(row,k,b.seances.find(x=>String(x.id)===k)); });
+  const totals=document.getElementById('sd-totals'); if(totals) totals.innerHTML=sdTotalHtml(CURRENT_ACTION.id);
   const empty=document.getElementById('sd-empty'); if(empty) empty.style.display = document.querySelector('#sd-list .sd-row') ? 'none' : '';
   updateBilanIndicators();
 }
@@ -1157,7 +1198,7 @@ async function sdSave(key, setValid){
   const msg=document.getElementById(`sd-msg-${key}`);
   const say=(t,c)=>{ if(msg){ msg.textContent=t; msg.className=`sd-msg msg${c?' '+c:''}`; } };
   const val=id=>document.getElementById(`${id}-${key}`)?.value || '';
-  const date=val('sd-date'), mode=val('sd-mode'), modalite=val('sd-modalite'), lieu=val('sd-lieu'), presentsRaw=val('sd-presents'), nbJoursRaw=val('sd-nbjours'), comment=val('sd-comment').trim();
+  const date=val('sd-date'), mode=val('sd-mode'), modalite=val('sd-modalite'), lieu=val('sd-lieu'), presentsRaw=val('sd-presents'), jaugeRaw=val('sd-jauge'), inscritsRaw=val('sd-inscrits'), nbJoursRaw=val('sd-nbjours'), comment=val('sd-comment').trim();
   const modalLabel=modalite ? (MODALITEX_MAP[String(modalite)]||'') : '';
   if(!date){ say('✗ La date de début est obligatoire.','err'); return; }
   if(!mode){ say('✗ Choisir présentiel ou distanciel.','err'); return; }
@@ -1165,10 +1206,13 @@ async function sdSave(key, setValid){
   if(isPlusieursJourneesLabel(modalLabel)){ nbJours=toGristNumberOrNull(nbJoursRaw); if(!Number.isInteger(nbJours) || nbJours<1){ say('✗ Indiquer le nombre de journées (modalité « Plusieurs journées »).','err'); return; } }
   let presents=null;
   if(presentsRaw!==''){ presents=Number(presentsRaw); if(!Number.isInteger(presents) || presents<0){ say('✗ Le nombre de présents doit être un entier positif ou nul.','err'); return; } }
+  const effectif=raw=>raw===''?null:Number(raw);
+  const jauge=effectif(jaugeRaw), inscrits=effectif(inscritsRaw);
+  if([jauge,inscrits].some(v=>v!==null && (!Number.isInteger(v) || v<0))){ say('✗ La jauge et les inscrits doivent être des entiers positifs ou nuls.','err'); return; }
   const existing=sdIsNew(key) ? null : DATES_ROWS.find(r=>String(r.id)===String(key));
   const validee = setValid===undefined ? !!(existing && boolValue(existing.Validee)) : !!setValid;
   if(validee && !modalite){ say('✗ Pour valider, indiquer la modalité (durée) de la session.','err'); return; }
-  const fields={ Action: CURRENT_ACTION.id, Date: dateToTs(date), Mode: mode, Modalite: modalite?Number(modalite):null, NbJours: nbJours, Lieu: (mode==='Présentiel' && lieu)?Number(lieu):null, Presents: presents, Commentaire: comment, Validee: validee };
+  const fields={ Action: CURRENT_ACTION.id, Date: dateToTs(date), Mode: mode, Modalite: modalite?Number(modalite):null, NbJours: nbJours, Lieu: (mode==='Présentiel' && lieu)?Number(lieu):null, Jauge: jauge, Inscrits_GAIA: inscrits, Presents: presents, Commentaire: comment, Validee: validee };
   say('Enregistrement…');
   try{
     let rowId;
@@ -1177,7 +1221,7 @@ async function sdSave(key, setValid){
     await refreshDatesRows(); await refreshSessionRows();
     const row=DATES_ROWS.find(r=>String(r.id)===String(rowId));
     const el=document.getElementById(`sd-row-${key}`);
-    if(el && row){ el.outerHTML=sdRowHtml(row,String(row.id)); }
+    if(el && row){ if(SD_OPEN.delete(key)) SD_OPEN.add(String(row.id)); el.outerHTML=sdRowHtml(row,String(row.id)); }
     const okText = setValid===true ? '✓ Date validée.' : setValid===false ? '✓ Validation retirée (date prévisionnelle).' : '✓ Date enregistrée.';
     const newMsg=document.getElementById(`sd-msg-${row?row.id:key}`); if(newMsg){ newMsg.textContent=okText; newMsg.className='sd-msg msg ok'; }
     sdRefreshSummary(); applyFilters();
@@ -1201,14 +1245,10 @@ async function sdDelete(key){
     const msg=document.getElementById(`sd-msg-${key}`); if(msg){ msg.textContent='✗ Erreur : '+e.message; msg.className='sd-msg msg err'; }
   }
 }
-function logistiqueFormHtml(session){ const nb=sessionNb(CURRENT_ACTION && CURRENT_ACTION.id); const comm=sessionComment(session); const c=getSessionComputed(session, CURRENT_ACTION && CURRENT_ACTION.id); return `<div class="form-grid">
-  <div class="mfield"><label>Nombre de COPIL</label><input id="s-nb-copil" type="number" min="0" step="1" value="${esc(c.nombreCopil??'')}" placeholder="Ex. 1"></div>
-  <div class="mfield"><label>Nombre de sessions</label><input id="s-nb" type="text" value="${esc(nb)}" placeholder="—" readonly title="Calculé : nombre de dates validées dans l’onglet « Date des sessions »"><div class="help">Calculé : dates <strong>validées</strong> de l’onglet « Date des sessions ».</div></div>
-  <div class="mfield"><label>Participants prévus</label><input id="s-participants-prevus" type="number" min="0" step="1" value="${esc(c.participantsPrevus??'')}" placeholder="Ex. 80" oninput="updateBilanIndicators()"></div>
-  <div class="mfield"><label>Inscrits GAIA</label><input id="s-inscrits-gaia" type="number" min="0" step="1" value="${esc(c.inscritsGaia??'')}" placeholder="Ex. 75" oninput="updateBilanIndicators()"></div>
-  <div class="mfield full"><label>Indicateurs de présence</label>${bilanIndicatorsHtml(session)}<div class="help">Calculés à partir des dates validées (dates, modalités et présents saisis dans l’onglet « Date des sessions »).</div></div>
-  <div class="mfield full"><label>Notes</label><textarea id="s-comment" placeholder="Informations utiles sur l’organisation, les lieux, les contraintes…">${esc(comm)}</textarea></div>
-  <div class="mfield full"><div class="btn-row"><span class="msg" id="msg-session"></span><button class="btn btn-primary" onclick="saveSession()">Enregistrer le bilan</button></div></div>
+function logistiqueFormHtml(session){ return `<div class="form-grid">
+  <div class="mfield full">${bilanIndicatorsHtml()}<div class="help">Calculé à partir des sessions validées (onglet « Sessions ») et des COPIL passés du Journal de bord. Rien à saisir ici hormis les notes.</div></div>
+  <div class="mfield full"><label>Notes</label><textarea id="s-comment" placeholder="Informations utiles sur l’organisation, les lieux, les contraintes…">${esc(sessionComment(session))}</textarea></div>
+  <div class="mfield full"><div class="btn-row"><span class="msg" id="msg-session"></span><button class="btn btn-primary" onclick="saveSession()">Enregistrer les notes</button></div></div>
   </div>`; }
 function journalFormHtml(){ const today=new Date().toISOString().slice(0,10); return `
   <div class="entry-kind-toggle" id="j-kind-toggle">
@@ -1449,13 +1489,13 @@ async function refreshSessionRows(){
 async function saveSession(){
   if(document.activeElement && typeof document.activeElement.blur==='function') document.activeElement.blur();
   const msg=document.getElementById('msg-session'); msg.textContent='Enregistrement…'; msg.className='msg';
-  // Le nombre de sessions et les présents viennent de l'onglet « Date des sessions » (dates validées) : rien à écrire ici.
-  const fields={ Action: CURRENT_ACTION.id, Nombre_COPIL: toGristNumberOrNull(document.getElementById('s-nb-copil')?.value), Participants_prevus: toGristNumberOrNull(document.getElementById('s-participants-prevus')?.value), Inscrits_GAIA: toGristNumberOrNull(document.getElementById('s-inscrits-gaia')?.value), Commentaire_logistique: document.getElementById('s-comment').value.trim() };
+  // Les chiffres du bilan sont calculés : seules les notes sont saisies ici. Les anciens champs de Journal_sessions ne sont plus écrits.
+  const fields={ Action: CURRENT_ACTION.id, Commentaire_logistique: document.getElementById('s-comment').value.trim() };
   const existing=getSessionForAction(CURRENT_ACTION.id);
   try{
     if(existing){ await grist.docApi.applyUserActions([['UpdateRecord', SESSION_TABLE, existing.id, fields]]); Object.assign(existing, fields); }
     else { const result=await grist.docApi.applyUserActions([['AddRecord', SESSION_TABLE, null, fields]]); const id=Array.isArray(result)?result[0]:result; SESSION_ROWS.push({id, ...fields}); }
-    await refreshSessionRows(); applyFilters(); buildModal(); showTabMessage('bilan','msg-session','✓ Bilan enregistré','ok');
+    await refreshSessionRows(); applyFilters(); buildModal(); showTabMessage('bilan','msg-session','✓ Notes enregistrées','ok');
   } catch(e){ msg.textContent='✗ Erreur : '+e.message; msg.className='msg err'; console.error(e); }
 }
 async function addJournalEntry(){
@@ -1528,7 +1568,7 @@ async function performJournalSave(fields, editingId){
 }
 const csvSafe = s => /^[=+\-@\t\r]/.test(s) ? "'" + s : s;   // neutralise l'injection de formules (tableur) sur les cellules texte
 function csvEscape(v){ const s=csvSafe(String(v??'').replace(/\r?\n/g,' | ')); return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }
-function downloadCsv(){ const rows=FILTERED.map(a=>{ const session=getSessionForAction(a.id); const latest=latestJournal(a.id); return { titre:getTitre(a), annee:getAnnee(a), responsable:getResponsablesAction(a).join(', '), chefferie:getChefferieLabel(a), structure:getStructures(a).join(', '), modalite:getModalite(a), modalite_pedagogique:getFormat(a), articulation:getArtic(a).join(', '), nb_sessions:sessionNb(a.id), nombre_copil:getSessionComputed(session,a.id).nombreCopil??'', participants_prevus:getSessionComputed(session,a.id).participantsPrevus??'', inscrits_gaia:getSessionComputed(session,a.id).inscritsGaia??'', sessions:sessionStructuredDates(a.id).join(' | '), lieux:sessionStructuredLieux(a.id).join(', '), modalites_sessions:sessionStructuredModalites(a.id).join(', '), total_presents:getSessionComputed(session,a.id).totalPresents??'', journees_stagiaires:getSessionComputed(session,a.id).journeesStagiaires??'', taux_presence_gaia:formatPercentValue(getSessionComputed(session,a.id).tauxGaia), taux_presence_prevu:formatPercentValue(getSessionComputed(session,a.id).tauxPrevu), notes:sessionComment(session), avancement:avancementText(a), dernier_statut:statusTextFromEntry(latest), derniere_entree:latest?formatDateValue(latest.Date):'', compte_rendu:latest&&latest.Compte_rendu||'', prochaine_etape:latest&&latest.Prochaine_etape||'', echeance:latest?formatDateValue(latest.Echeance):'' }; }); const headers=['titre','annee','responsable','chefferie','structure','modalite','format','articulation','nb_sessions','nombre_copil','participants_prevus','inscrits_gaia','sessions','lieux','modalites_sessions','total_presents','journees_stagiaires','taux_presence_gaia','taux_presence_prevu','notes','avancement','dernier_statut','derniere_entree','compte_rendu','prochaine_etape','echeance']; const csv='﻿'+[headers.join(';'),...rows.map(r=>headers.map(h=>csvEscape(r[h])).join(';'))].join('\n'); const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='journal_actions_selection_'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
+function downloadCsv(){ const rows=FILTERED.map(a=>{ const session=getSessionForAction(a.id); const latest=latestJournal(a.id); const bilan=bilanAction(a.id).total; return { titre:getTitre(a), annee:getAnnee(a), responsable:getResponsablesAction(a).join(', '), chefferie:getChefferieLabel(a), structure:getStructures(a).join(', '), modalite:getModalite(a), modalite_pedagogique:getFormat(a), articulation:getArtic(a).join(', '), nb_sessions:sessionNb(a.id), nombre_copil:bilan.copil, participants_prevus:bilan.jauge??'', inscrits_gaia:bilan.inscrits??'', sessions:sessionStructuredDates(a.id).join(' | '), lieux:sessionStructuredLieux(a.id).join(', '), modalites_sessions:sessionStructuredModalites(a.id).join(', '), total_presents:bilan.presents??'', jours_formation:bilan.jours, journees_stagiaires:bilan.js??'', taux_presence_gaia:PNFBilan.taux(bilan.pi), taux_presence_prevu:PNFBilan.taux(bilan.pj), notes:sessionComment(session), avancement:avancementText(a), dernier_statut:statusTextFromEntry(latest), derniere_entree:latest?formatDateValue(latest.Date):'', compte_rendu:latest&&latest.Compte_rendu||'', prochaine_etape:latest&&latest.Prochaine_etape||'', echeance:latest?formatDateValue(latest.Echeance):'' }; }); const headers=['titre','annee','responsable','chefferie','structure','modalite','format','articulation','nb_sessions','nombre_copil','participants_prevus','inscrits_gaia','sessions','lieux','modalites_sessions','total_presents','jours_formation','journees_stagiaires','taux_presence_gaia','taux_presence_prevu','notes','avancement','dernier_statut','derniere_entree','compte_rendu','prochaine_etape','echeance']; const csv='﻿'+[headers.join(';'),...rows.map(r=>headers.map(h=>csvEscape(r[h])).join(';'))].join('\n'); const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='journal_actions_selection_'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); }
 function showLoader(v){ document.getElementById('loader').classList.toggle('hidden',!v); }
 // ---- Périmètre des menus « Structure » ----
 // Chaque utilisateur ne voit dans les menus « Structure » que les structures de son périmètre : colonne Perimetre_<classe> de la table

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bilan annuel du PNF</title>
+<!-- Version v1 : bilan annuel (totaux, charge moyenne anonyme d'un responsable de suivi, détail par dispositif et par session), export Excel ; lecture seule ; Chefferie, Responsables de suivi et propriétaires -->
+<script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<script src="bilan-calculs.js?v=1"></script>
+<link href="fonts/fonts.css" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--navy:#1B3A6B;--navy-l:#e8edf5;--bg:#F7F5F2;--white:#fff;--ink:#1a1208;--ink2:#4a3f2f;--ink3:#746b5c;--border:#E0D8CC;--green:#1a6b65;--green-bg:rgba(168,221,216,.35);--orange:#8a4a10;--orange-bg:rgba(249,197,154,.45);--lilas:#E8E8F5}
+html,body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--ink);color-scheme:light;font-size:13px}
+button,select{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.toolbar{background:var(--white);border-bottom:1px solid var(--border);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tb-title{margin-right:8px}
+.tb-title strong{display:block;font-family:'Fraunces',serif;font-size:15px;font-weight:600}
+.tb-title span{font-family:'DM Mono',monospace;font-size:8.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
+select{background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:6px 9px;font-size:12px;max-width:100%}
+.sp{flex:1}
+.btn{border:1px solid var(--border);background:var(--white);border-radius:7px;padding:7px 12px;cursor:pointer;font-size:12px}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+main{padding:14px}
+h2{font-family:'DM Mono',monospace;font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);margin:0 0 8px}
+.totals{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;margin-bottom:14px}
+.charge{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tile{border:1px solid var(--border);border-radius:10px;padding:9px 7px;background:var(--white)}
+.tile .v{display:block;font-family:'Fraunces',serif;font-size:clamp(15px,1.9vw,23px);font-weight:600;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile .l{display:block;font-size:10.5px;color:var(--ink2);line-height:1.35;overflow-wrap:anywhere;hyphens:auto}
+@media (max-width:720px){.totals{grid-template-columns:repeat(3,minmax(0,1fr))}.charge{grid-template-columns:repeat(2,minmax(0,1fr))}.tile .v{font-size:20px}}
+.scroll{overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:#fff}
+table{border-collapse:collapse;width:100%;min-width:920px;font-size:12px}
+th,td{padding:8px 9px;border-bottom:1px solid var(--border);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{background:var(--navy-l);font-size:10.5px;color:var(--ink2);white-space:normal;vertical-align:bottom;font-weight:600}
+th button{border:0;background:none;cursor:pointer;font-weight:600;font-size:10.5px;text-align:right}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:250px}
+tr.det td{background:var(--bg);font-size:11.5px;color:var(--ink2)}
+tr.det td:first-child{padding-left:34px}
+tfoot td{font-weight:700;background:var(--navy-l);border-bottom:0}
+.disp{display:flex;align-items:baseline;gap:4px;border:0;background:none;cursor:pointer;text-align:left;width:100%}
+.disp i{font-style:normal;color:var(--navy);width:14px;flex:none}
+.tag{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:4px;background:var(--lilas);font-weight:500}
+.tag.ok{background:var(--green-bg);color:var(--green)}
+.tag.warn{background:var(--orange-bg);color:var(--orange)}
+.more{margin-top:10px;font-size:12px;display:flex;gap:7px;align-items:center}
+.note{font-size:11.5px;color:var(--ink3);margin-top:10px;line-height:1.6}
+.empty{padding:50px 20px;text-align:center;color:var(--ink3)}
+.empty p{font-family:'Fraunces',serif;font-size:17px;color:var(--ink);margin-bottom:6px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="toolbar hidden" id="toolbar">
+  <div class="tb-title"><strong>Bilan annuel du PNF</strong><span>Lecture seule</span></div>
+  <select id="f-annee" aria-label="Année" onchange="setAnnee(this.value)"></select>
+  <select id="f-volet" aria-label="Volet" onchange="setVolet(this.value)"></select>
+  <span class="sp"></span>
+  <button class="btn" onclick="charger()">↻ Actualiser</button>
+  <button class="btn primary" id="export" onclick="exporter()">Exporter (Excel)</button>
+</div>
+<main id="main"><div class="empty">Chargement…</div></main>
+<script>
+console.info('[widget-bilan-annuel] v1 chargé');
+const EXCLUS = ['annul','fusionn','report'];   // statuts d'action sans bilan à produire
+const SEUIL_ANONYMAT = 3;                      // en deçà, une moyenne révélerait une charge individuelle
+let DONNEES = null, ANNEE = null, VOLET = '', TRI = null, SANS_ACTIVITE = false;
+const OUVERTS = new Set();
+
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const lignes = t => (t && t.id || []).map((id, i) => { const r = { id }; Object.keys(t).forEach(k => { if (k !== 'id') r[k] = t[k][i]; }); return r; });
+const ref = v => Array.isArray(v) ? v[1] : v;
+const liste = v => Array.isArray(v) ? (v[0] === 'L' ? v.slice(1) : v) : (v ? [v] : []);
+const texte = (r, cles) => { for (const k of cles) { const v = r && r[k]; if (v !== undefined && v !== null && String(v).trim()) return String(v).trim(); } return ''; };
+const libelles = (t, cles) => Object.fromEntries(lignes(t).map(r => [r.id, texte(r, cles)]));
+const grouper = (rows, col) => rows.reduce((m, r) => { const k = ref(r[col]); (m.get(k) || m.set(k, []).get(k)).push(r); return m; }, new Map());
+const dateFr = d => d ? d.split('-').reverse().join('/') : 'date à saisir';
+const n0 = v => esc(PNFBilan.nombre(v, 0)), n1 = v => esc(PNFBilan.nombre(v, 1)), pc = v => esc(PNFBilan.taux(v));
+const etoile = bloc => bloc !== null && bloc !== undefined ? '<span title="Comprend un total saisi pour toute l’action, sans détail par session">*</span>' : '';
+
+// Colonnes du bilan annuel, dans l'ordre d'affichage.
+const COLS = [
+  ['jauge','Jauge de départ', t => n0(t.jauge) + etoile(t.jaugeBloc)],
+  ['inscrits','Inscrits GAIA', t => n0(t.inscrits) + etoile(t.inscritsBloc)],
+  ['presents','Présents', t => n0(t.presents)],
+  ['pj','Présents / jauge', t => pc(t.pj)],
+  ['pi','Présents / inscrits', t => pc(t.pi)],
+  ['jours','Jours de formation', t => n1(t.jours)],
+  ['js','Journées stagiaires', t => n1(t.js)],
+  ['sessions','Sessions', t => n0(t.sessions)],
+  ['copil','COPIL', t => n0(t.copil)]
+];
+
+async function droits(){
+  try {
+    const rows = lignes(await grist.docApi.fetchTable('Utilisateurs'));
+    if (rows.length > 1) return true;
+    return rows.length === 1 && ['Chefferie','Responsable_suivi','Proprietaire'].includes(rows[0].ClasseNom);
+  } catch (e) { console.warn('[bilan-annuel] vérification des droits impossible', e); return false; }
+}
+const message = (titre, detail) => { document.getElementById('main').innerHTML = `<div class="empty"><p>${esc(titre)}</p><span>${esc(detail)}</span></div>`; };
+
+let CHARGEMENT = 0;
+async function charger(){
+  const tour = ++CHARGEMENT;
+  try {
+    if (!await droits()) { if (tour !== CHARGEMENT) return; document.getElementById('toolbar').classList.add('hidden'); message('Accès réservé', 'Cette page est réservée à la Chefferie et aux Responsables de suivi.'); return; }
+    const noms = ['Actions_formation','Journal_sessions','Dates_sessions','Journal_Actions','ModaliteX','Volets','Annees','Statut','Lieux'];
+    const t = Object.fromEntries(await Promise.all(noms.map(async n => [n, await grist.docApi.fetchTable(n)])));
+    if (tour !== CHARGEMENT) return;
+    preparer(t);
+    document.getElementById('toolbar').classList.remove('hidden');
+    rendre();
+  } catch (e) {
+    console.error(e);
+    message('Chargement impossible', e.message || String(e));
+  }
+}
+
+function preparer(t){
+  const modalites = libelles(t.ModaliteX, ['modalite','Modalite','libelle','Libelle','nom']);
+  const lieux = libelles(t.Lieux, ['Site','site','libelle','Libelle','nom']);
+  const volets = libelles(t.Volets, ['libelle','Libelle','nom']);
+  const annees = libelles(t.Annees, ['libelle','Libelle','Annee_scolaire','annee','nom']);
+  const statuts = libelles(t.Statut, ['statut','Statut','libelle','nom']);
+  const dates = grouper(lignes(t.Dates_sessions), 'Action');
+  const journal = grouper(lignes(t.Journal_Actions), 'Action');
+  const suivi = new Map(lignes(t.Journal_sessions).map(s => [ref(s.Action), s]));
+  const modalite = d => modalites[ref(d.Modalite)] || '';
+  const toutes = lignes(t.Actions_formation).filter(a => !EXCLUS.some(k => norm(statuts[ref(a.Statut)]).includes(k)));
+  const actions = toutes.map(a => ({
+    id: a.id, titre: String(a.titre || `Action ${a.id}`), code: String(a.code_gaia || ''),
+    annee: ref(a.Annee_scolaire) || 0, volet: volets[ref(a.id_volet)] || '',
+    responsables: liste(a.Responsable_suivi),
+    modalite, lieux,
+    bilan: PNFBilan.action({ dates: dates.get(a.id), modalite, journal: journal.get(a.id), suivi: suivi.get(a.id) })
+  }));
+  DONNEES = { actions, annees, sansAnnee: actions.filter(a => !a.annee).length };
+  const presentes = Object.keys(annees).map(Number).filter(id => actions.some(a => a.annee === id));
+  if (!presentes.includes(ANNEE)) {
+    const auj = PNFBilan.aujourdhui(), y = Number(auj.slice(0,4)) - (auj.slice(5,7) < '09' ? 1 : 0);
+    ANNEE = presentes.find(id => annees[id].replace(/\s/g,'').startsWith(String(y))) || presentes[0] || 0;
+  }
+  DONNEES.presentes = presentes.sort((a, b) => annees[a].localeCompare(annees[b]));
+}
+
+const delAnnee = () => DONNEES.actions.filter(a => a.annee === ANNEE);
+const filtrees = () => delAnnee().filter(a => !VOLET || a.volet === VOLET);
+const active = a => a.bilan.seances.length > 0 || a.bilan.total.copil > 0 || a.bilan.total.jauge !== null || a.bilan.total.inscrits !== null;
+
+// Charge moyenne : anonyme, sur toute l'année. Les filtres ne s'y appliquent pas, pour qu'un sous-ensemble
+// tenu par une seule personne ne révèle pas sa charge.
+function charge(){
+  const parPersonne = new Map();
+  delAnnee().forEach(a => a.responsables.forEach(r => (parPersonne.get(r) || parPersonne.set(r, []).get(r)).push(a.bilan.total)));
+  if (parPersonne.size < SEUIL_ANONYMAT) return null;
+  const listes = [...parPersonne.values()];
+  const moyenne = f => listes.reduce((s, l) => s + f(l), 0) / listes.length;
+  return [['Dispositifs suivis', moyenne(l => l.length)], ['Jours de formation', moyenne(l => PNFBilan.cumul(l).jours)],
+          ['Sessions', moyenne(l => PNFBilan.cumul(l).sessions)], ['COPIL', moyenne(l => PNFBilan.cumul(l).copil)]];
+}
+
+const tuile = (v, l) => `<div class="tile"><span class="v">${v}</span><span class="l">${l}</span></div>`;
+const completude = t => t.tenues ? `<span class="tag ${t.presentsSaisis === t.tenues ? 'ok' : 'warn'}" title="Sessions tenues dont les présents sont saisis">${t.presentsSaisis}/${t.tenues}</span>`
+  : t.sessions ? '<span class="tag" title="Aucune session tenue à ce jour">à venir</span>' : '—';
+
+function detail(a, s, i){
+  const t = { jauge:s.jauge, inscrits:s.inscrits, presents:s.presents, pj:s.pj, pi:s.pi, jours:s.coef, js:s.js, sessions:null, copil:null };
+  return `<tr class="det"><td>Session ${i + 1} · ${dateFr(s.date)}${s.row.Mode ? ' · ' + esc(s.row.Mode) : ''}${s.validee ? '' : ' · prévisionnelle'}</td>${COLS.map(c => `<td>${c[0] === 'sessions' || c[0] === 'copil' ? '' : c[2](t)}</td>`).join('')}<td></td></tr>`;
+}
+
+function rendre(){
+  const { annees, presentes } = DONNEES;
+  document.getElementById('f-annee').innerHTML = presentes.map(id => `<option value="${id}"${id === ANNEE ? ' selected' : ''}>${esc(annees[id])}</option>`).join('');
+  const volets = [...new Set(delAnnee().map(a => a.volet).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { numeric:true }));
+  if (VOLET && !volets.includes(VOLET)) VOLET = '';
+  document.getElementById('f-volet').innerHTML = `<option value="">Tous les volets</option>${volets.map(v => `<option${v === VOLET ? ' selected' : ''}>${esc(v)}</option>`).join('')}`;
+
+  const liste_ = filtrees(), T = PNFBilan.cumul(liste_.map(a => a.bilan.total));
+  const visibles = liste_.filter(a => SANS_ACTIVITE || active(a));
+  visibles.sort((a, b) => TRI ? (b.bilan.total[TRI] ?? -1) - (a.bilan.total[TRI] ?? -1) : a.titre.localeCompare(b.titre, 'fr', { numeric:true }));
+  const sans = liste_.filter(a => !active(a)).length;
+  const moyennes = charge();
+  const rangs = visibles.map(a => {
+    const ouvert = OUVERTS.has(a.id);
+    return `<tr><td><button class="disp" data-ouvrir="${a.id}" aria-expanded="${ouvert}"><i>${ouvert ? '▾' : '▸'}</i><span>${esc(a.titre)}</span></button></td>${COLS.map(c => `<td>${c[2](a.bilan.total)}</td>`).join('')}<td>${completude(a.bilan.total)}</td></tr>`
+      + (ouvert ? (a.bilan.seances.length ? a.bilan.seances.map((s, i) => detail(a, s, i)).join('') : `<tr class="det"><td colspan="${COLS.length + 2}">Aucune session.</td></tr>`) : '');
+  }).join('');
+
+  document.getElementById('main').innerHTML = `
+    <div class="totals">${COLS.map(c => tuile(c[2](T), c[1])).join('')}</div>
+    <h2>Charge moyenne d’un responsable de suivi · toute l’année</h2>
+    ${moyennes ? `<div class="totals charge">${moyennes.map(([l, v]) => tuile(n1(v), l)).join('')}</div>`
+      : `<p class="note" style="margin:0 0 14px">Non affichée : moins de ${SEUIL_ANONYMAT} responsables de suivi désignés, la moyenne révélerait une charge individuelle.</p>`}
+    <h2>Détail par dispositif</h2>
+    <div class="scroll"><table><thead><tr><th>Dispositif (${visibles.length})</th>${COLS.map(c => `<th aria-sort="${TRI === c[0] ? 'descending' : 'none'}"><button data-tri="${c[0]}">${c[1]}${TRI === c[0] ? ' ↓' : ''}</button></th>`).join('')}<th>Présents saisis</th></tr></thead>
+    <tbody>${rangs || `<tr><td colspan="${COLS.length + 2}">Aucun dispositif à afficher.</td></tr>`}</tbody>
+    <tfoot><tr><td>Total</td>${COLS.map(c => `<td>${c[2](T)}</td>`).join('')}<td>${completude(T)}</td></tr></tfoot></table></div>
+    ${sans ? `<label class="more"><input type="checkbox" id="sans"${SANS_ACTIVITE ? ' checked' : ''}> Afficher aussi les ${sans} dispositif${sans > 1 ? 's' : ''} sans session ni COPIL</label>` : ''}
+    <p class="note">Sessions validées uniquement ; dispositifs annulés, fusionnés ou reportés exclus. Chaque taux porte sur les seules sessions où les deux chiffres sont saisis : il peut donc différer de la division des totaux affichés.
+    <strong>Présents saisis</strong> : sessions déjà tenues dont les présents sont renseignés (vert : complet ; orange : à saisir). <strong>COPIL</strong> : COPIL passés du Journal de bord.
+    <strong>Charge moyenne</strong> : un dispositif suivi à plusieurs compte pour chaque personne ; aucun détail individuel n’est affiché ni exporté.${T.jaugeBloc !== null || T.inscritsBloc !== null ? ' <strong>*</strong> Comprend des totaux saisis pour toute une action, sans détail par session : comptés dans le total, mais pas dans les taux.' : ''}${DONNEES.sansAnnee ? ` ${DONNEES.sansAnnee} action${DONNEES.sansAnnee > 1 ? 's' : ''} sans année scolaire ne ${DONNEES.sansAnnee > 1 ? 'figurent' : 'figure'} dans aucun bilan.` : ''}</p>`;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-ouvrir],button[data-tri]'); if (!b) return;
+  if (b.dataset.tri) TRI = TRI === b.dataset.tri ? null : b.dataset.tri;
+  else { const id = Number(b.dataset.ouvrir); OUVERTS.has(id) ? OUVERTS.delete(id) : OUVERTS.add(id); }
+  rendre();
+});
+document.addEventListener('change', e => { if (e.target.id === 'sans') { SANS_ACTIVITE = e.target.checked; rendre(); } });
+function setAnnee(v){ ANNEE = Number(v); OUVERTS.clear(); rendre(); }
+function setVolet(v){ VOLET = v; rendre(); }
+
+/* ============================== export Excel ============================== */
+const S = v => ({ t:'s', v: v ?? '' });
+const N = v => v === null || v === undefined ? S('') : { t:'n', v: Math.round(v * 100) / 100 };
+const P = v => v === null || v === undefined ? S('') : { t:'p', v };
+const cellule = (cle, t) => cle === 'pj' || cle === 'pi' ? P(t[cle]) : N(t[cle]);
+
+function exporter(){
+  const liste_ = filtrees().slice().sort((a, b) => a.titre.localeCompare(b.titre, 'fr', { numeric:true }));
+  const T = PNFBilan.cumul(liste_.map(a => a.bilan.total)), moyennes = charge(), annee = DONNEES.annees[ANNEE] || '';
+  const totaux = [
+    [S('Bilan annuel du Plan national de formation')], [S('Année scolaire'), S(annee)], [S('Volet'), S(VOLET || 'Tous')],
+    [S('Extraction'), S(new Date().toLocaleString('fr-FR'))], [S('Dispositifs'), N(liste_.length)], [S('')],
+    ...COLS.map(c => [S(c[1]), cellule(c[0], T)]),
+    [S('')], [S('Charge moyenne d’un responsable de suivi (toute l’année)')],
+    ...(moyennes ? moyennes.map(([l, v]) => [S(l), N(v)]) : [[S('Non calculée : moins de ' + SEUIL_ANONYMAT + ' responsables de suivi.')]]),
+    [S('')], [S('Sessions validées uniquement ; dispositifs annulés, fusionnés ou reportés exclus.')],
+    [S('Les taux portent sur les seules sessions où les deux chiffres sont saisis.')]
+  ];
+  const dispositifs = [
+    [S('Code GAIA'), S('Dispositif'), S('Volet'), ...COLS.map(c => S(c[1])), S('Sessions tenues'), S('Présents saisis'), S('Totaux saisis sans détail par session')],
+    ...liste_.map(a => { const t = a.bilan.total; return [S(a.code), S(a.titre), S(a.volet), ...COLS.map(c => cellule(c[0], t)), N(t.tenues), N(t.presentsSaisis),
+      S([t.jaugeBloc !== null ? 'jauge' : '', t.inscritsBloc !== null ? 'inscrits GAIA' : ''].filter(Boolean).join(', '))]; })
+  ];
+  const sessions = [
+    ['Code GAIA','Dispositif','Session','Date de début','Validée','Mode','Modalité','Lieu','Jauge de départ','Inscrits GAIA','Présents','Présents / jauge','Présents / inscrits','Jours de formation','Journées stagiaires'].map(S),
+    ...liste_.flatMap(a => a.bilan.seances.map((s, i) => [S(a.code), S(a.titre), N(i + 1), S(s.date ? dateFr(s.date) : ''), S(s.validee ? 'Oui' : 'Non'), S(s.row.Mode || ''), S(a.modalite(s.row)), S(a.lieux[ref(s.row.Lieu)] || ''),
+      N(s.jauge), N(s.inscrits), N(s.presents), P(s.pj), P(s.pi), N(s.coef), N(s.js)]))
+  ];
+  const blob = buildXlsx([{ name:'Totaux', rows:totaux }, { name:'Dispositifs', rows:dispositifs, header:true }, { name:'Sessions', rows:sessions, header:true }]);
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `PNF_bilan_${annee.replace(/\s+/g,'')}_${PNFBilan.aujourdhui()}.xlsx`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+const ENC = new TextEncoder();
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files){                                    // archive ZIP sans compression (suffisant pour un classeur)
+  const chunks = [], central = []; let offset = 0;
+  const now = new Date(), dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF, dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+  files.forEach(f => {
+    const name = ENC.encode(f.name), crc = crc32(f.data), size = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true);
+    chunks.push(new Uint8Array(lh.buffer), name, f.data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + size;
+  });
+  const cdSize = central.reduce((a, c) => a + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+const xmlEsc = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const colName = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const MAX_CELL = 32000;                                      // limite d'Excel : 32 767 caractères par cellule
+function sheetXml(rows, opt){                                // rows : tableau de lignes de cellules { t, v }, la première est l'en-tête si opt.header
+  const widths = [];
+  rows.slice(0, 60).forEach(r => r.forEach((c, i) => { const len = c.t === 's' ? Math.min(String(c.v).length, 70) : 12; widths[i] = Math.max(widths[i] || 8, Math.min(60, len + 2)); }));
+  const cols = `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`;
+  const data = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((c, ci) => {
+    const ref = colName(ci) + (ri + 1), head = opt.header && ri === 0;
+    if (c.t === 'n') return `<c r="${ref}"><v>${c.v}</v></c>`;
+    if (c.t === 'p') return `<c r="${ref}" s="2"><v>${c.v}</v></c>`;
+    let s = String(c.v); if (s.length > MAX_CELL) s = s.slice(0, MAX_CELL) + '… [texte tronqué]';
+    if (s === '') return head ? `<c r="${ref}" s="1"/>` : '';
+    return `<c r="${ref}" t="inlineStr"${head ? ' s="1"' : ''}><is><t xml:space="preserve">${xmlEsc(s)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const last = colName(Math.max(0, (rows[0] || []).length - 1)) + rows.length;
+  const view = opt.header ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${view}${cols}<sheetData>${data}</sheetData>${opt.header && rows.length > 1 ? `<autoFilter ref="A1:${last}"/>` : ''}</worksheet>`;
+}
+function buildXlsx(sheets){                                  // sheets : [{ name, rows, header }]
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', RN = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PR = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const WS = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${WS}.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${WS}.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${WS}.styles+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${RN}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}" xmlns:r="${RN}"><sheets>${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PR}">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="${RN}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${RN}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1B3A6B"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows, { header:s.header })])
+  ].map(([name, xml]) => ({ name, data:ENC.encode(xml) }));
+  return zipStore(files);
+}
+
+grist.ready({ requiredAccess:'full', columns:[] });
+grist.onRecords(() => charger());
+charger();
+</script>
+</body>
+</html>

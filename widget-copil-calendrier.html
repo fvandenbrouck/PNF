@@ -19,7 +19,9 @@
 <!-- Version v13 : « Format » devient « Modalité pédagogique » dans les libellés (identifiants techniques inchangés) -->
 <!-- Version v14 : le bilan de la fiche récapitulative lit les dates de session dans la table Dates_sessions (onglet « Date des sessions » du Journal de bord) ; seules les dates validées comptent dans les indicateurs -->
 <!-- Version v15 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) -->
+<!-- Version v16 : bilan de la fiche récapitulative aligné sur le Journal de bord (9 indicateurs par action, bilan-calculs.js) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -206,7 +208,7 @@ details.agenda-past .agenda-list { margin-top:12px; }
 </div>
 
 <script>
-console.info('[widget-copil-calendrier] v14 dates de session (Dates_sessions) chargé');
+console.info('[widget-copil-calendrier] v16 bilan par session chargé');
 let ALL_ACTIONS = [], JOURNAL_ROWS = [], ENTRIES = [], FILTERED = [];
 let CONTACT_ROWS = [], CHEFFERIE_ROWS = [], LIEU_ROWS = [], MODALITEX_ROWS = [], STATUS_ROWS = [], SESSION_ROWS = [], DATES_ROWS = [];
 let CONTACT_MAP = {}, CHEFFERIE_MAP = {}, LIEU_MAP = {}, MODALITEX_MAP = {}, STATUS_MAP = {};
@@ -311,34 +313,15 @@ function datesForAction(actionId){ return DATES_ROWS.filter(d=>String(refId(d.Ac
 function validatedDates(actionId){ return datesForAction(actionId).filter(d=>boolValue(d.Validee) && d.Date); }
 function dateModaliteLabel(d){ return d && d.Modalite ? labelFor(d.Modalite, MODALITEX_MAP) : ''; }
 function dateLieuLabel(d){ return d && d.Lieu ? labelFor(d.Lieu, LIEU_MAP) : ''; }
-function dateCoefficient(d){ const label=dateModaliteLabel(d); if(norm(label).includes('plusieurs')){ const n=parseNum(d.NbJours); return n&&n>0?n:0; } return modaliteCoefficient(label); }
 function sessionStructuredDates(actionId){ return datesForAction(actionId).map((d,i)=>{ let m=dateModaliteLabel(d); if(m && norm(m).includes('plusieurs')) m=`${m} (${d.NbJours||'?'} j.)`; return [`Session ${i+1}`, formatDateValue(d.Date), d.Mode, m, dateLieuLabel(d), boolValue(d.Validee)?'validée':'prévisionnelle'].filter(Boolean).join(' · '); }); }
-function modaliteCoefficient(label){ const s=norm(label); if(s.includes('journee entiere')) return 1; if(s.includes('webinaire') || s.includes('1/2') || s.includes('demi')) return 0.5; return 0; }
-function parseNum(v){ if(v===null||v===undefined||v==='') return null; if(typeof v==='number') return Number.isFinite(v)?v:null; const n=Number(String(v).replace(/\s/g,'').replace(',','.')); return Number.isFinite(n)?n:null; }
-function formatNumber(v, digits=0){ const n=parseNum(v); return n===null?'—':new Intl.NumberFormat('fr-FR',{maximumFractionDigits:digits, minimumFractionDigits:digits?0:0}).format(n); }
-function formatPercentValue(v){ const n=parseNum(v); if(n===null) return '—'; const pct=Math.abs(n)<=1?n*100:n; return new Intl.NumberFormat('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1}).format(pct)+' %'; }
-function getSessionComputed(session, actionId){
-  const ds=validatedDates(actionId); const filledDates=ds.length;
-  let totalPresents=0, journeesStagiaires=0;
-  ds.forEach(d=>{ const p=parseNum(d.Presents)||0; totalPresents+=p; journeesStagiaires+=p*dateCoefficient(d); });
-  const participantsPrevus=parseNum(session&&session.Participants_prevus);
-  const inscritsGaia=parseNum(session&&session.Inscrits_GAIA);
-  const presentsMoyen=filledDates ? totalPresents / filledDates : null;
-  return {
-    nombreCopil: parseNum(session&&session.Nombre_COPIL),
-    participantsPrevus, inscritsGaia, filledDates, totalPresents, presentsMoyen, journeesStagiaires,
-    tauxGaia: inscritsGaia && presentsMoyen!==null ? presentsMoyen / inscritsGaia : null,
-    tauxPrevu: participantsPrevus && presentsMoyen!==null ? presentsMoyen / participantsPrevus : null
-  };
-}
 function bilanIndicatorsHtml(session, actionId){
-  const c=getSessionComputed(session, actionId);
+  const t=PNFBilan.action({ dates:datesForAction(actionId), modalite:dateModaliteLabel, journal:getJournalForAction(actionId), suivi:session }).total;
+  const tuile=(label,v)=>`<div class="bilan-indicator"><span class="label">${label}</span><span class="value">${v}</span></div>`;
+  const nb=v=>esc(PNFBilan.nombre(v)), pc=v=>esc(PNFBilan.taux(v)), bloc=v=>v!==null?'<span title="Total saisi pour toute l’action, sans détail par session">*</span>':'';
   return `<div class="bilan-indicators">
-    <div class="bilan-indicator"><span class="label">Total présents</span><span class="value">${esc(formatNumber(c.totalPresents))}</span></div>
-    <div class="bilan-indicator"><span class="label">Présents moyens</span><span class="value">${esc(formatNumber(c.presentsMoyen,1))}</span></div>
-    <div class="bilan-indicator"><span class="label">Journées stagiaires</span><span class="value">${esc(formatNumber(c.journeesStagiaires,1))}</span></div>
-    <div class="bilan-indicator"><span class="label">Taux présence GAIA</span><span class="value">${esc(formatPercentValue(c.tauxGaia))}</span></div>
-    <div class="bilan-indicator"><span class="label">Taux présence / prévus</span><span class="value">${esc(formatPercentValue(c.tauxPrevu))}</span></div>
+    ${tuile('COPIL',nb(t.copil))}${tuile('Sessions',nb(t.sessions))}${tuile('Jours de formation',nb(t.jours))}${tuile('Journées stagiaires',nb(t.js))}
+    ${tuile('Participants prévus (jauge)',nb(t.jauge)+bloc(t.jaugeBloc))}${tuile('Inscrits GAIA',nb(t.inscrits)+bloc(t.inscritsBloc))}${tuile('Présents',nb(t.presents))}
+    ${tuile('Présents / inscrits GAIA',pc(t.pi))}${tuile('Présents / jauge',pc(t.pj))}
   </div>`;
 }
 function normalizeUrl(v){ const s=String(v||'').trim(); if(!s) return ''; if(/^https?:\/\//i.test(s)) return s; return 'https://'+s; }

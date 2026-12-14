@@ -14,7 +14,9 @@
 <!-- Version v8 : Statut de l'action également affiché dans la fiche détail (modale) -->
 <!-- Version v9 : correctif — le statut de l'action est reconnu qu'onRecords fournisse l'identifiant ou le libellé affiché (les actions annulées, fusionnées ou reportées restaient dans les alertes) -->
 <!-- Version v10 : le bilan incomplet se contrôle sur les dates de session validées (table Dates_sessions, onglet « Date des sessions » du Journal de bord) : au moins une date validée, et le nombre de présents renseigné pour chaque date validée -->
+<!-- Version v11 : bilan incomplet contrôlé session par session (présents, jauge, inscrits GAIA) via bilan-calculs.js ; le nombre de COPIL n’est plus saisi ; la formule Grist AlerteData n’est plus lue -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin:0; padding:0; }
@@ -134,7 +136,7 @@ select option { color:var(--ink); background:var(--white); }
   </div>
 </div>
 <script>
-console.info('[widget-alertes] v9 statut de l\'action reconnu par identifiant ou libellé chargé');
+console.info('[widget-alertes] v11 bilan par session chargé');
 
 let ALL_ACTIONS = [], FILTERED = [], CURRENT_TAB = 'suivi', CURRENT_ACTION = null;
 let JOURNAL_ROWS = [], SESSION_ROWS = [], DATES_ROWS = [], CONTACT_ROWS = [], CHEFFERIE_ROWS = [];
@@ -227,28 +229,19 @@ function latestJournal(actionId){
 function sessionForAction(actionId){ return SESSION_ROWS.find(s=>String(actionIdFromSession(s))===String(actionId)) || null; }
 // Dates de session : table Dates_sessions (une ligne par date). Seules les dates validées comptent dans le bilan.
 function validatedDatesForAction(actionId){ return DATES_ROWS.filter(d=>boolValue(d.Validee) && !isEmpty(d.Date) && String(refId(d.Action))===String(actionId)).sort((x,y)=>dateValue(x.Date)-dateValue(y.Date)); }
-function sessionComputedMissing(s, actionId){
-  if(!s) return ['Aucune ligne Journal_sessions'];
-  const missing=[];
-  const dates=validatedDatesForAction(actionId);
-  if(!dates.length) missing.push('Date de session validée');
-  [['Nombre_COPIL','Nombre COPIL'],['Participants_prevus','Participants prévus'],['Inscrits_GAIA','Inscrits GAIA']].forEach(([k,label])=>{ if(isEmpty(s[k])) missing.push(label); });
-  dates.forEach(d=>{ if(isEmpty(d.Presents)) missing.push(`Présents session du ${formatDateValue(d.Date)}`); });
-  // AlerteData (formule Grist) peut signaler un bilan incomplet non détectable ici : on garde un libellé lisible.
-  if(!missing.length && Object.prototype.hasOwnProperty.call(s,'AlerteData') && boolValue(s.AlerteData)) missing.push('Bilan incomplet');
-  return missing;
+function bilanForAction(actionId){
+  return PNFBilan.action({ dates:DATES_ROWS.filter(d=>String(refId(d.Action))===String(actionId)), modalite:()=>'', journal:JOURNAL_ROWS.filter(j=>String(actionIdFromJournal(j))===String(actionId)), suivi:sessionForAction(actionId) });
 }
+function sessionComputedMissing(actionId){ return PNFBilan.manques(bilanForAction(actionId), d=>d.split('-').reverse().join('/')); }
 function isDataAlert(actionId, latest){
   if(!latest || statusIdFromJournal(latest)!==STATUS_CLOTURE_ID) return false;
-  const s = sessionForAction(actionId);
-  if(s && Object.prototype.hasOwnProperty.call(s,'AlerteData')) return boolValue(s.AlerteData);
-  return sessionComputedMissing(s, actionId).length > 0;
+  return sessionComputedMissing(actionId).length > 0;
 }
 function enrichedAction(a){
   const latest = latestJournal(a.id);
   const statusId = latest ? statusIdFromJournal(latest) : '';
   const statusText = latest ? statusTextFromJournal(latest) : '';
-  const missing = sessionComputedMissing(sessionForAction(a.id), a.id);
+  const missing = sessionComputedMissing(a.id);
   return {...a, _latest:latest, _statusId:statusId, _statusText:statusText, _missing:missing};
 }
 // Statut de l'action (table Statut), distinct du statut de suivi du journal affiché dans la pastille principale.
@@ -381,7 +374,7 @@ function openModal(id){
     ${latest&&latest.Prochaine_etape?`<div><div class="section-title">Prochaine étape</div><div class="box description">${esc(latest.Prochaine_etape)}</div></div>`:''}
     ${latest&&latest.Echeance?`<div><div class="section-title">Échéance</div><div class="box tags"><span class="tag tag-ok">${esc(formatDateValue(latest.Echeance))}</span></div></div>`:''}
     ${CURRENT_TAB==='donnees'?`<div><div class="section-title">Données manquantes ou incomplètes</div><div class="box tags">${missing.length?missing.map(m=>`<span class="tag tag-data">${esc(m)}</span>`).join(''):'—'}</div></div>`:''}
-    ${CURRENT_TAB==='donnees'&&session?`<div><div class="section-title">Synthèse Journal_sessions</div><div class="box description">Sessions validées : ${esc(validatedDatesForAction(a.id).length||'—')} · COPIL : ${esc(session.Nombre_COPIL??'—')} · Participants prévus : ${esc(session.Participants_prevus??'—')} · Inscrits GAIA : ${esc(session.Inscrits_GAIA??'—')}</div></div>`:''}
+    ${CURRENT_TAB==='donnees'?(()=>{ const t=bilanForAction(a.id).total, n=v=>esc(PNFBilan.nombre(v,0)); return `<div><div class="section-title">Synthèse du bilan</div><div class="box description">Sessions validées : ${n(t.sessions)} · COPIL : ${n(t.copil)} · Jauge : ${n(t.jauge)} · Inscrits GAIA : ${n(t.inscrits)} · Présents : ${n(t.presents)}</div></div>`; })():''}
   `;
   document.getElementById('overlay').classList.remove('hidden');
 }
