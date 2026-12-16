@@ -225,7 +225,7 @@ function exporter(){
   const liste_ = filtrees().slice().sort((a, b) => a.titre.localeCompare(b.titre, 'fr', { numeric:true }));
   const T = PNFBilan.cumul(liste_.map(a => a.bilan.total)), moyennes = charge(), annee = DONNEES.annees[ANNEE] || '';
   const totaux = [
-    [S('Bilan annuel du Plan national de formation')], [S('Année scolaire'), S(annee)], [S('Volet'), S(VOLET || 'Tous')],
+    [S('Bilan annuel du Programme national de formation')], [S('Année scolaire'), S(annee)], [S('Volet'), S(VOLET || 'Tous')],
     [S('Extraction'), S(new Date().toLocaleString('fr-FR'))], [S('Dispositifs'), N(liste_.length)], [S('')],
     ...COLS.map(c => [S(c[1]), cellule(c[0], T)]),
     [S('')], [S('Charge moyenne d’un responsable de suivi (toute l’année)')],

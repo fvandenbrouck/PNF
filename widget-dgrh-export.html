@@ -7,6 +7,7 @@
 <!-- Version v1.1 : message « liste vide » (aucune proposition déposée) au lieu d'un chargement sans fin ; démarrage sans attendre onRecords -->
 <!-- Version v1.2 : nombre prévisionnel de sessions de formation (colonnes d'export) -->
 <!-- Version v1.3 : précision sur le public « Autres » (colonnes Public_autre / C_Public_autre) : colonnes d'export -->
+<!-- Version v1.5 : structure associée (colonne C_Structure_associee) dans les filtres et l'export ; plusieurs modalités pédagogiques consolidées (C_Format en liste de références), filtrables et exportées séparées par « ; » -->
 <!-- Version v1.4 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) (menu « Structure porteuse ») -->
 <!-- Version v1 : export Excel (.xlsx) des propositions d'actions de formation, avec filtres de lignes et choix des colonnes ; lecture seule, sans cotation ni instruction ; réservé à la DGRH, à la chefferie et aux propriétaires -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
@@ -141,7 +142,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.3 chargé');
+console.info('[widget-dgrh-export] v1.5 structure associée et modalités pédagogiques multiples chargées');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -186,6 +187,10 @@ const oriOf = p => lst(Array.isArray(p.Orientation_SD) && p.Orientation_SD[0] ==
 const refCur = (p, c, k) => refId(p[c]) || refId(p[k]);
 const cDuree = p => (p.C_Duree_heures ?? p.Duree_heures);
 const cEff = p => (p.C_Effectif_previsionnel ?? p.Effectif_previsionnel);
+const assocId = p => refId(p.C_Structure_associee ?? p.Structure_associee);
+// Modalités pédagogiques retenues : une référence ou une liste ; une liste vide reste vide.
+const cFormats = p => asIds('C_Format' in p ? p.C_Format : p.Format);
+const structsDe = p => [refCur(p, 'C_Structure_porteuse', 'Structure_porteuse'), assocId(p)].filter(Boolean);
 
 /* ============================== chargement ============================== */
 async function fetchRows(t){ try { return toRows(await grist.docApi.fetchTable(t)); } catch (e) { console.warn('[dgrh] lecture impossible :', t, e); return []; } }
@@ -218,12 +223,12 @@ async function checkAccess(){
 /* ============================== filtres ============================== */
 function matches(p, f){
   const act = refCur(p, 'C_Action_SD', 'Action_SD');
-  if (f.q && !norm([p.id, p.C_Titre || p.Titre, p.C_Email_contact || p.Email_contact, sCode(refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')), p.C_Objectifs || p.Objectifs].join(' ')).includes(norm(f.q))) return false;
+  if (f.q && !norm([p.id, p.C_Titre || p.Titre, p.C_Email_contact || p.Email_contact, ...structsDe(p).map(sCode), p.C_Objectifs || p.Objectifs].join(' ')).includes(norm(f.q))) return false;
   if (f.axe && String(axeOf(act)) !== f.axe) return false;
   if (f.action && String(act) !== f.action) return false;
-  if (f.structure && String(refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')) !== f.structure) return false;
+  if (f.structure && !structsDe(p).map(String).includes(f.structure)) return false;
   if (f.modalite && String(refCur(p, 'C_Modalite', 'Modalite')) !== f.modalite) return false;
-  if (f.format && String(refCur(p, 'C_Format', 'Format')) !== f.format) return false;
+  if (f.format && !cFormats(p).map(String).includes(f.format)) return false;
   if (f.periode && (p.C_Periode || p.Periode) !== f.periode) return false;
   const d = isoDate(p.Date_depot);
   if (f.du && !(d && d >= f.du)) return false;
@@ -236,7 +241,7 @@ function setFQ(v){ FE.q = v; clearTimeout(_qTimer); _qTimer = setTimeout(renderE
 function resetF(){ FE = newF(); renderExport(); }
 function filterPanel(){
   const f = FE;
-  const structIds = [...new Set(P.map(p => refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')).filter(Boolean).filter(inPerimId))].sort((a, b) => sCode(a).localeCompare(sCode(b), 'fr', { numeric:true }));
+  const structIds = [...new Set(P.flatMap(structsDe).filter(inPerimId))].sort((a, b) => sCode(a).localeCompare(sCode(b), 'fr', { numeric:true }));
   const acts = Object.values(ACTION).sort((a, b) => a.num_action - b.num_action);
   return `<div class="grid-f">
     <div class="fld"><label>Recherche</label><input type="text" value="${esc(f.q)}" placeholder="Titre, structure, adresse…" oninput="setFQ(this.value)"></div>
@@ -273,6 +278,8 @@ const EXPORT_COLS = [
   { k:'c_email', g:G.ID, l:'Adresse électronique de contact', v:p => p.C_Email_contact || p.Email_contact },
   { k:'c_structure_code', g:G.ID, l:'Structure porteuse (code)', v:p => sCode(refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')) },
   { k:'c_structure_lib', g:G.ID, l:'Structure porteuse (libellé)', v:p => clean((STRUCT[refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')] || {}).libelle) },
+  { k:'c_structure_assoc_code', g:G.ID, l:'Structure associée (code)', v:p => sCode(assocId(p)) },
+  { k:'c_structure_assoc_lib', g:G.ID, l:'Structure associée (libellé)', v:p => clean((STRUCT[assocId(p)] || {}).libelle) },
   { k:'titre', g:G.DEP, l:'Titre (déposé)', v:p => p.Titre }, { k:'objectifs', g:G.DEP, l:'Objectifs (déposés)', v:p => p.Objectifs }, { k:'contexte', g:G.DEP, l:'Contexte de la demande', v:p => p.Contexte },
   { k:'action_num', g:G.DEP, n:1, l:'Action du schéma directeur (n°, déposée)', v:p => aNum(refId(p.Action_SD)) }, { k:'action_lib', g:G.DEP, l:'Action du schéma directeur (libellé, déposé)', v:p => aLib(refId(p.Action_SD)) },
   { k:'axe', g:G.DEP, l:'Axe du schéma directeur (déposé)', v:p => axeLib(refId(p.Action_SD)) }, { k:'indicateur', g:G.DEP, l:'Indicateur du schéma directeur', v:p => p.Indicateur_SD },
@@ -285,7 +292,7 @@ const EXPORT_COLS = [
   { k:'c_action_num', g:G.COR, n:1, l:'Action du schéma directeur (n°)', v:p => aNum(refCur(p, 'C_Action_SD', 'Action_SD')) }, { k:'c_action_lib', g:G.COR, l:'Action du schéma directeur (libellé)', v:p => aLib(refCur(p, 'C_Action_SD', 'Action_SD')) },
   { k:'c_axe', g:G.COR, l:'Axe du schéma directeur', v:p => axeLib(refCur(p, 'C_Action_SD', 'Action_SD')) },
   { k:'c_modalite', g:G.COR, l:'Modalité de formation', v:p => modLib(refCur(p, 'C_Modalite', 'Modalite')) },
-  { k:'c_format', g:G.COR, l:'Modalité pédagogique', v:p => fmtLib(refCur(p, 'C_Format', 'Format')) }, { k:'c_articulation', g:G.COR, l:'Articulation à un parcours Magistère / Mentor', v:p => p.C_Articulation_parcours || p.Articulation_parcours },
+  { k:'c_format', g:G.COR, l:'Modalité pédagogique', v:p => cFormats(p).map(fmtLib).filter(Boolean) }, { k:'c_articulation', g:G.COR, l:'Articulation à un parcours Magistère / Mentor', v:p => p.C_Articulation_parcours || p.Articulation_parcours },
   { k:'c_publics', g:G.COR, l:'Public cible', v:p => pubLibs(asIds(p.C_Publics).length ? p.C_Publics : p.Public_cible) }, { k:'c_public_autre', g:G.COR, l:'Précision sur le public « Autres »', v:p => p.C_Public_autre ?? p.Public_autre }, { k:'c_periode', g:G.COR, l:'Période calendaire envisagée', v:p => p.C_Periode || p.Periode },
   { k:'c_duree', g:G.COR, n:1, l:'Durée en heures', v:p => num(cDuree(p)) }, { k:'c_effectif', g:G.COR, n:1, l:'Effectif prévisionnel', v:p => num(cEff(p)) }, { k:'c_sessions', g:G.COR, n:1, l:'Nombre prévisionnel de sessions', v:p => num(p.C_Nb_sessions ?? p.Nb_sessions) },
   { k:'c_lieu', g:G.COR, l:'Lieu prévisionnel', v:p => p.C_Lieu ?? p.Lieu },
@@ -384,7 +391,7 @@ function downloadExport(){
   const now = new Date(), stamp = now.toLocaleString('fr-FR');
   const flt = filtersText();
   const info = [
-    [{ t:'s', v:'Propositions d\'actions de formation — Plan national de formation' }],
+    [{ t:'s', v:'Propositions d\'actions de formation — Programme national de formation' }],
     [{ t:'s', v:'Extraction' }, { t:'s', v:stamp }],
     [{ t:'s', v:'Nombre de propositions' }, { t:'n', v:rows.length }],
     [{ t:'s', v:'Nombre de colonnes' }, { t:'n', v:cols.length }],
@@ -433,7 +440,7 @@ function renderExportBody(){
   const matching = P.filter(p => matches(p, FE)).sort((a, b) => a.id - b.id);
   body.innerHTML = `<div class="panel"><h3>5. Lignes retenues pour l'export</h3>
     <div class="row"><span id="ex-count" class="count"></span><button class="btn small" onclick="setAllRows(true)">Tout cocher</button><button class="btn small" onclick="setAllRows(false)">Tout décocher</button><span class="t-sub">Décochez une ligne pour l'exclure de l'export.</span></div>
-    ${matching.length ? `<div class="tbl-wrap" style="margin-top:8px;max-height:260px;overflow-y:auto"><table class="t" style="min-width:560px"><thead><tr><th></th><th>N°</th><th>Titre</th><th>Structure</th><th>Action</th></tr></thead><tbody>${matching.map(p => `<tr><td><input type="checkbox" style="width:auto" ${EX.excluded.has(p.id) ? '' : 'checked'} onchange="toggleRow(${p.id},this.checked)"></td><td>${p.id}</td><td>${esc(p.C_Titre || p.Titre || 'Sans titre')}</td><td>${esc(sCode(refCur(p, 'C_Structure_porteuse', 'Structure_porteuse')))}</td><td>${refCur(p, 'C_Action_SD', 'Action_SD') ? 'Action ' + esc(aNum(refCur(p, 'C_Action_SD', 'Action_SD'))) : '–'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:20px">${P.length ? 'Aucune proposition ne correspond aux filtres.' : 'Aucune proposition déposée pour le moment.'}</div>`}</div>
+    ${matching.length ? `<div class="tbl-wrap" style="margin-top:8px;max-height:260px;overflow-y:auto"><table class="t" style="min-width:560px"><thead><tr><th></th><th>N°</th><th>Titre</th><th>Structure</th><th>Action</th></tr></thead><tbody>${matching.map(p => `<tr><td><input type="checkbox" style="width:auto" ${EX.excluded.has(p.id) ? '' : 'checked'} onchange="toggleRow(${p.id},this.checked)"></td><td>${p.id}</td><td>${esc(p.C_Titre || p.Titre || 'Sans titre')}</td><td>${esc(structsDe(p).map(sCode).join(' + '))}</td><td>${refCur(p, 'C_Action_SD', 'Action_SD') ? 'Action ' + esc(aNum(refCur(p, 'C_Action_SD', 'Action_SD'))) : '–'}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty" style="padding:20px">${P.length ? 'Aucune proposition ne correspond aux filtres.' : 'Aucune proposition déposée pour le moment.'}</div>`}</div>
     <div class="panel"><h3>6. Aperçu et téléchargement</h3><div id="ex-preview"></div><div class="row" style="margin-top:10px"><button class="btn primary" id="ex-dl" onclick="downloadExport()">Télécharger le fichier Excel (.xlsx)</button></div></div>`;
   renderExportPreview();
 }

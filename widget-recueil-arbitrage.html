@@ -26,6 +26,7 @@
 <!-- Version v3.12 : le choix du mode de versement (simulation / réel) n'est proposé qu'à l'Owner (sélecteur dans le bandeau, avec confirmation ; le passage en réel efface les marques de simulation) ; les autres profils voient seulement le bandeau « MODE TEST » -->
 <!-- Version v3.13 : la classe DGRH accède à l'Arbitrage (évaluation, corrections, instruction, fusions, export avec ou sans cotation) ; le versement dans le catalogue et l'enregistrement de modèles d'export partagés lui restent fermés -->
 <!-- Version v3.14 : gel du catalogue réservé à l'Owner — « Figer » marque toutes les propositions (colonnes Gele / Date_gel) qui passent en lecture seule (corrections, évaluation, instruction, fusions) ; le versement reste possible (seul le lien est écrit) ; « Dégeler » par l'Owner. La règle d'accès sur Gele, à poser dans Grist, rend le gel effectif hors du widget -->
+<!-- Version v3.31 : structure associée (colonne C_Structure_associee, une par proposition, différente de la principale) : saisie à la consolidation, visible dans le périmètre de l'associée sans droit d'action, versée avec la principale (Actions_formation.id_structure + id_structure_principale) ; plusieurs modalités pédagogiques à la consolidation, à la fusion et au versement quand C_Format / id_format sont des listes de références ; sans ces colonnes, le widget se comporte comme en v3.30 -->
 <!-- Version v3.30 : le menu « Structure porteuse » ne liste plus des structures mais des périmètres, strictement : « Mon périmètre » (par défaut), « Périmètre DGRH », « Périmètre DS », « Périmètre DJEPVA » et « Tous périmètres confondus » (toutes les structures, y compris celles hors périmètre) ; l'Owner (sans périmètre propre) a « Tous périmètres confondus » par défaut. Chacun connaît ainsi toutes les actions déposées -->
 <!-- Version v3.29 : le menu « Structure porteuse » se limite au périmètre du profil de l'utilisateur (colonne Perimetre_<profil> de la table Structures) ; l'Owner voit toutes les structures -->
 <!-- Version v3.28 : message d'accès réservé générique (les profils DS et DJEPVA, ajoutés à la matrice des droits le 25/11/2026, accèdent à l'Arbitrage sans changement de code) -->
@@ -184,7 +185,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 </div>
 <div id="toast"></div>
 <script>
-console.info('[widget-recueil-arbitrage] v3.27 champs obligatoires de la consolidation chargés');
+console.info('[widget-recueil-arbitrage] v3.31 structure associée et modalités pédagogiques multiples chargées');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -196,6 +197,7 @@ const ARR = [['Arr_besoins','Évaluation préalable des besoins (art. 2)'],['Arr
 /* ============================== état ============================== */
 let P = [], STRUCT = {}, AXE = {}, ACTION = {}, MODALITE = {}, FORMAT = {}, PUBLIC = {}, ANNEE = {}, CRIT = [], PARAMS = {}, PERIODES = PERIODES_DEFAUT.slice();
 let CONTACTS = [], VOLETS = {}, DEGRES = {}, LIEUX = {}, AF = [], VERSING = false, IS_OWNER = false, RESTRICT = false, PROFIL = '', CLS = '', DROITS = {}, CLASSE = {}, GEL_ASK = '', MODE_ROW = 0, MODE_ASK = '';
+let HAS_ASSOC = false, FMT_MULTI = false, AF_MULTI = false, AF_PRINC = false;   // colonnes présentes ou non dans le document
 let REPCOL = 'Report_d_une_action_prevue_initialement_au_PNF_de_l_annee_N_1';
 let SORT = 'date_desc', MODAL = null, RELOAD_TIMER = null;
 const newF = () => ({ q:'', statuts:new Set(), axe:'', action:'', perim:'', modalite:'', format:'', periode:'', du:'', au:'', rouge:false, versees:'' });
@@ -272,6 +274,11 @@ function gaugeColor(s){ const v = Math.max(0, Math.min(10, s || 0)); return `hsl
 function gauge(s){ return `<div class="gauge"><i style="width:${s === null || s === undefined ? 0 : Math.max(0, Math.min(10, s)) * 10}%;background:${gaugeColor(s)}"></i></div>`; }
 const cEff = p => (p.C_Effectif_previsionnel ?? p.Effectif_previsionnel);
 const cDuree = p => (p.C_Duree_heures ?? p.Duree_heures);
+// Modalités pédagogiques consolidées : une référence (ancien schéma) ou une liste. Une liste vide reste vide (pas de repli sur la version déposée).
+const cFormats = p => asIds('C_Format' in p ? p.C_Format : p.Format);
+const fmtLibs = v => asIds(v).map(fmtLib).filter(Boolean);
+const assocId = p => refId(p.C_Structure_associee ?? p.Structure_associee);
+const sansRepetition = a => [...new Set(a.filter(Boolean))];
 
 /* ============================== chargement ============================== */
 async function fetchRows(t){ try { return toRows(await grist.docApi.fetchTable(t)); } catch (e) { console.warn('[arbitrage] lecture impossible :', t, e); return []; } }
@@ -290,6 +297,14 @@ async function loadAll(){
   if (P.length) { const k = Object.keys(P[0]).find(x => x.startsWith('Report')); if (k) REPCOL = k; }
   const used = [...new Set(P.map(p => p.Periode).filter(Boolean))];
   PERIODES = [...new Set([...PERIODES_DEFAUT, ...used])];
+  HAS_ASSOC = !!P.length && 'C_Structure_associee' in P[0];
+  FMT_MULTI = P.some(p => Array.isArray(p.C_Format)); AF_MULTI = AF.some(a => Array.isArray(a.id_format)); AF_PRINC = !!AF.length && 'id_structure_principale' in AF[0];
+  try { // types des colonnes (une liste vide ne se distingue pas d'une référence vide dans les données)
+    const tabs = toRows(await grist.docApi.fetchTable('_grist_Tables')), cols = toRows(await grist.docApi.fetchTable('_grist_Tables_column'));
+    const type = (table, col) => { const t = tabs.find(x => x.tableId === table), c = t && cols.find(x => x.parentId === t.id && x.colId === col); return c ? String(c.type) : ''; };
+    if (type(PROP, 'C_Format')) FMT_MULTI = type(PROP, 'C_Format').startsWith('RefList');
+    if (type('Actions_formation', 'id_format')) AF_MULTI = type('Actions_formation', 'id_format').startsWith('RefList');
+  } catch (e) { /* repli sur la forme des données */ }
   try { // choix de la colonne Periode (si les métadonnées sont lisibles)
     const tabs = toRows(await grist.docApi.fetchTable('_grist_Tables')); const tid = (tabs.find(t => t.tableId === PROP) || {}).id;
     const cols = toRows(await grist.docApi.fetchTable('_grist_Tables_column')); const c = cols.find(x => x.parentId === tid && x.colId === 'Periode');
@@ -308,9 +323,9 @@ function scheduleReload(){ clearTimeout(RELOAD_TIMER); RELOAD_TIMER = setTimeout
 const droit = op => IS_OWNER || !!(DROITS[PROFIL] && DROITS[PROFIL][op]);
 const perim = p => { if (IS_OWNER) return true; const id = refId(p.Structure_porteuse); return !!id && !!STRUCT[id] && STRUCT[id]['Perimetre_' + PROFIL] === true; };
 const permis = (op, p) => droit(op) && perim(p);
-const isDefStruct = p => IS_OWNER || !refId(p.Structure_porteuse) || perim(p);   // sans structure : visible par défaut, pour ne pas être perdue
+const isDefStruct = p => IS_OWNER || !refId(p.Structure_porteuse) || perim(p) || inPerimOf(p, PROFIL);   // sans structure : visible par défaut, pour ne pas être perdue
 // Menu « Périmètre » : '' = périmètre de l'utilisateur (Owner : toutes), 'all' = toutes les structures, 'p:<profil>' = périmètre d'un autre profil (colonne Perimetre_<profil>).
-const inPerimOf = (p, profil) => { const id = refId(p.Structure_porteuse); return !!id && !!STRUCT[id] && STRUCT[id]['Perimetre_' + profil] === true; };
+const inPerimOf = (p, profil) => [refId(p.Structure_porteuse), assocId(p)].some(id => !!id && !!STRUCT[id] && STRUCT[id]['Perimetre_' + profil] === true);   // principale ou associée : visibilité seulement
 const perimOk = (p, v) => !v ? (!RESTRICT || isDefStruct(p)) : v === 'all' ? true : v.startsWith('p:') ? inPerimOf(p, v.slice(2)) : true;
 // Périmètres proposés (strictement) : « Mon périmètre », ceux des profils DGRH, DS et DJEPVA (colonne Perimetre_<profil> de Structures, si elle existe), « Tous périmètres confondus ».
 const PERIM_PROFILS = ['DGRH', 'DS', 'DJEPVA'];
@@ -414,12 +429,12 @@ function lockModal(p){
 function matches(p, f){
   const act = refId(p.Action_SD);
   if (!perimOk(p, f.perim)) return false;
-  if (f.q && !norm([p.id, p.Titre, p.Email_contact, sCode(refId(p.Structure_porteuse)), p.Objectifs].join(' ')).includes(norm(f.q))) return false;
+  if (f.q && !norm([p.id, p.Titre, p.Email_contact, sCode(refId(p.Structure_porteuse)), sCode(assocId(p)), p.Objectifs].join(' ')).includes(norm(f.q))) return false;
   if (f.statuts.size && !f.statuts.has(statutOf(p))) return false;
   if (f.axe && String(axeOf(act)) !== f.axe) return false;
   if (f.action && String(act) !== f.action) return false;
   if (f.modalite && String(refId(p.Modalite)) !== f.modalite) return false;
-  if (f.format && String(refId(p.Format)) !== f.format) return false;
+  if (f.format && !cFormats(p).map(String).includes(f.format)) return false;
   if (f.periode && p.Periode !== f.periode) return false;
   const d = isoDate(p.Date_depot);
   if (f.du && !(d && d >= f.du)) return false;
@@ -488,8 +503,8 @@ function renderListBody(){
     const e = ev(p), st = statutOf(p), act = refId(p.Action_SD), fd = fusionDans(p);
     return `<tr class="clickable" onclick="openModal(${p.id})">
       <td>${p.id}</td><td>${esc(fmtDate(p.Date_depot))}</td>
-      <td><div class="t-title">${esc(p.Titre || 'Sans titre')}</div><div class="t-sub">${esc([modLib(refId(p.Modalite)), fmtLib(refId(p.Format))].filter(Boolean).join(' · ') || 'Modalité non renseignée')} — ${esc(p.Email_contact || '')}${fd ? ` · fusionnée dans n° ${fd}` : ''}${descendants(p.id).length ? ` · ${descendants(p.id).length} fusionnée(s)` : ''}</div></td>
-      <td>${esc(sCode(refId(p.Structure_porteuse)))}</td>
+      <td><div class="t-title">${esc(p.Titre || 'Sans titre')}</div><div class="t-sub">${esc([modLib(refId(p.Modalite)), cFormats(p).map(fmtLib).filter(Boolean).join(' + ')].filter(Boolean).join(' · ') || 'Modalité non renseignée')} — ${esc(p.Email_contact || '')}${fd ? ` · fusionnée dans n° ${fd}` : ''}${descendants(p.id).length ? ` · ${descendants(p.id).length} fusionnée(s)` : ''}</div></td>
+      <td>${esc(sCode(refId(p.Structure_porteuse)))}${assocId(p) ? `<div class="t-sub">avec ${esc(sCode(assocId(p)))}</div>` : ''}</td>
       <td title="${esc(AXE[axeOf(act)] ? clean(AXE[axeOf(act)].description) : '')}">${esc(axeLib(act)) || '–'}</td>
       <td>${act ? 'Action ' + esc(aNum(act)) : '–'}</td>
       <td><span class="chip ${stClass(st)}">${esc(st)}</span>${isVersee(p) ? '<span class="flag good">versée</span>' : ''}${isSimulee(p) ? '<span class="flag test">versement simulé</span>' : ''}${isGele(p) ? '<span class="flag test" style="background:#DCE8FA;color:#1F3F73">🔒 figée</span>' : ''}${isRouge(p) ? '<span class="flag bad">rédhibitoire</span>' : ''}${autreState(p).manque ? '<span class="flag bad" title="Public « Autres » retenu sans précision">« Autres » à préciser</span>' : ''}</td></tr>`;
@@ -525,24 +540,28 @@ function renderModal(){
 const EDITS = [
   { k:'Titre', c:'C_Titre', l:'Titre', t:'text', req:true }, { k:'Objectifs', c:'C_Objectifs', l:'Objectifs', t:'area', req:true },
   { k:'Action_SD', c:'C_Action_SD', l:'Action du schéma directeur', t:'action', req:true }, { k:'Structure_porteuse', c:'C_Structure_porteuse', l:'Structure porteuse', t:'struct', req:true },
-  { k:'Modalite', c:'C_Modalite', l:'Modalité', t:'modalite' }, { k:'Format', c:'C_Format', l:'Modalité pédagogique', t:'format' }, { k:'Public_cible', c:'C_Publics', l:'Public cible', t:'publics' }, { k:'Public_autre', c:'C_Public_autre', l:'Précision sur le public « Autres »', t:'text' },
+  { k:'Structure_associee', c:'C_Structure_associee', l:'Structure associée', t:'struct' },
+  { k:'Modalite', c:'C_Modalite', l:'Modalité', t:'modalite' }, { k:'Format', c:'C_Format', get l(){ return FMT_MULTI ? 'Modalités pédagogiques' : 'Modalité pédagogique'; }, get t(){ return FMT_MULTI ? 'formats' : 'format'; } }, { k:'Public_cible', c:'C_Publics', l:'Public cible', t:'publics' }, { k:'Public_autre', c:'C_Public_autre', l:'Précision sur le public « Autres »', t:'text' },
   { k:'Periode', c:'C_Periode', l:'Période', t:'periode' }, { k:'Duree_heures', c:'C_Duree_heures', l:'Durée (en heures)', t:'num' },
   { k:'Effectif_previsionnel', c:'C_Effectif_previsionnel', l:'Effectif prévisionnel', t:'int' }, { k:'Nb_sessions', c:'C_Nb_sessions', l:'Nombre prévisionnel de sessions', t:'int' }, { k:'Lieu', c:'C_Lieu', l:'Lieu', t:'text' },
   { k:'Articulation_parcours', c:'C_Articulation_parcours', l:'Articulation à un parcours', t:'parcours' },
   { k:'Email_contact', c:'C_Email_contact', l:'Adresse électronique du porteur', t:'text' }, { k:'Action_pluriannuelle', c:'C_Action_pluriannuelle', l:'Action pluriannuelle', t:'oui' },
   { get k(){ return REPCOL; }, c:'C_Report', l:'Report d\'une action du PNF précédent', t:'oui' }
 ];
+const edits = () => EDITS.filter(f => HAS_ASSOC || f.c !== 'C_Structure_associee');
 function depText(p, f, cons){
+  if (!cons && !(f.k in p)) return '–\n(non demandé au porteur)';
   const v = p[cons ? f.c : f.k];
   if (f.t === 'action') { const a = refId(v); return a ? `${aLib(a)}\n(${axeLib(a)})` : '–'; }
   if (f.t === 'struct') return sFull(refId(v)) || '–';
   if (f.t === 'modalite') return modLib(refId(v)) || '–';
   if (f.t === 'format') return fmtLib(refId(v)) || '–';
+  if (f.t === 'formats') return fmtLibs(v).join('\n') || '–';
   if (f.t === 'publics') return pubLibs(v).join(', ') || '–';
   return (v === null || v === undefined || v === '') ? '–' : String(v);
 }
 function sameVal(f, a, b){
-  if (f.t === 'publics') return asIds(a).sort().join(',') === asIds(b).sort().join(',');
+  if (f.t === 'publics' || f.t === 'formats') return asIds(a).sort().join(',') === asIds(b).sort().join(',');
   if (['action', 'struct', 'modalite', 'format'].includes(f.t)) return refId(a) === refId(b);
   if (f.t === 'num' || f.t === 'int') return num(a) === num(b);
   if (f.t === 'text') return String(a ?? '') === String(b ?? '');   // exact : un nettoyage d'espaces est une vraie modification
@@ -556,6 +575,7 @@ function inputFor(p, f){
   if (f.t === 'periode') return `<select id="${id}"><option value=""></option>${PERIODES.map(x => opt(x, x, v)).join('')}</select>`;
   if (f.t === 'parcours') return `<select id="${id}"><option value=""></option>${PARCOURS.map(x => opt(x, x, v)).join('')}</select>`;
   if (f.t === 'oui') return `<select id="${id}"><option value=""></option>${['Oui', 'Non'].map(x => opt(x, x, v)).join('')}</select>`;
+  if (f.t === 'formats') { const sel = new Set(asIds(v)); return `<div class="pub-list" id="${id}">${Object.values(FORMAT).map(m => `<label class="chk"><input type="checkbox" data-fmt="${m.id}" ${sel.has(m.id) ? 'checked' : ''}>${esc(clean(m.libelle))}</label>`).join('')}</div>`; }
   if (f.t === 'format') return `<select id="${id}"><option value="0"></option>${Object.values(FORMAT).map(m => opt(m.id, clean(m.libelle), refId(v))).join('')}</select>`;
   if (f.t === 'modalite') return `<select id="${id}"><option value="0"></option>${Object.values(MODALITE).map(m => opt(m.id, clean(m.libelle), refId(v))).join('')}</select>`;
   if (f.t === 'struct') return `<select id="${id}"><option value="0">${f.req ? '— choisir (obligatoire) —' : ''}</option>${Object.values(STRUCT).sort((a, b) => String(a.code).localeCompare(String(b.code), 'fr', { numeric:true })).map(s => opt(s.id, sFull(s.id), refId(v))).join('')}</select>`;
@@ -587,8 +607,8 @@ const autresDeposes = p => {
 };
 function paneConsultation(p){
   const motif = perim(p) ? 'votre profil peut seulement visualiser' : (refId(p.Structure_porteuse) ? 'cette proposition est hors du périmètre de votre profil' : 'cette proposition n\'a pas de structure porteuse');
-  const rows = EDITS.map(f => `<div class="lab">${esc(f.l)}</div><div class="dep">${esc(depText(p, f))}</div>`).join('');
-  return `<div class="note" style="background:var(--navy-l);color:var(--navy)">Consultation seule : ${motif}. Seule la version déposée par le porteur est affichée.</div>
+  const rows = edits().map(f => `<div class="lab">${esc(f.l)}</div><div class="dep">${esc(depText(p, f))}</div>`).join('');
+  return `<div class="note" style="background:var(--navy-l);color:var(--navy)">Consultation seule : ${motif}. Seule la version déposée par le porteur est affichée.${assocId(p) ? ' Structure associée : <b>' + esc(sFull(assocId(p))) + '</b>.' : ''}</div>
     <div class="cmp" style="grid-template-columns:150px 1fr"><div class="h"></div><div class="h">Version déposée</div>${rows}</div>
     ${autresDeposes(p)}`;
 }
@@ -596,9 +616,9 @@ function paneDep(p){
   if (consultation(p)) return paneConsultation(p);
   const can = canConsolidate(p), vId = refId(p.Volet);
   const voletRow = `<div class="lab">Volet de rattachement *</div><div class="dep">–\n(non demandé au porteur)</div>${can ? `<div><select id="ed-volet"><option value="0">— choisir (obligatoire) —</option>${Object.values(VOLETS).map(v => opt(v.id, voletLib(v.id), vId)).join('')}</select></div><div></div>` : `<div class="dep">${esc(voletLib(vId) || '–')}</div><div></div>`}`;
-  const rows = voletRow + EDITS.map(f => {
-    const modif = !sameVal(f, p[f.k], p[f.c]);
-    return `<div class="lab">${esc(f.l)}${f.req ? ' *' : ''}${modif ? '<span class="mod-flag" title="Valeur corrigée par la chefferie"></span>' : ''}</div><div class="dep">${esc(depText(p, f))}</div>${can ? `<div>${inputFor(p, f)}</div><div><button class="btn small" title="Remettre la valeur déposée dans le champ (à enregistrer)" onclick="resetField('${f.c}')">Rétablir</button></div>` : `<div class="dep">${esc(depText(p, f, true))}</div><div></div>`}`;
+  const rows = voletRow + edits().map(f => {
+    const depose = f.k in p, modif = depose && !sameVal(f, p[f.k], p[f.c]);
+    return `<div class="lab">${esc(f.l)}${f.req ? ' *' : ''}${modif ? '<span class="mod-flag" title="Valeur corrigée par la chefferie"></span>' : ''}</div><div class="dep">${esc(depText(p, f))}</div>${can ? `<div>${inputFor(p, f)}</div><div>${depose ? `<button class="btn small" title="Remettre la valeur déposée dans le champ (à enregistrer)" onclick="resetField('${f.c}')">Rétablir</button>` : ''}</div>` : `<div class="dep">${esc(depText(p, f, true))}</div><div></div>`}`;
   }).join('');
   const am = autreMsg(p);
   return `${can ? '' : horsPerimetre(p, 'consolider')}${am ? `<div class="warn" style="margin-bottom:8px">${esc(am)}</div>` : ''}<div class="cmp"><div class="h"></div><div class="h">Version déposée</div><div class="h">Version consolidée</div><div class="h"></div>${rows}</div>
@@ -608,6 +628,7 @@ function paneDep(p){
 function resetField(c){
   const p = cur(), f = EDITS.find(x => x.c === c), v = p[f.k], el = document.getElementById('ed-' + c); if (!el) return;
   if (f.t === 'publics') { const s = new Set(asIds(v)); el.querySelectorAll('input[data-pub]').forEach(i => i.checked = s.has(Number(i.dataset.pub))); }
+  else if (f.t === 'formats') { const s = new Set(asIds(v)); el.querySelectorAll('input[data-fmt]').forEach(i => i.checked = s.has(Number(i.dataset.fmt))); }
   else if (f.t === 'action') { el.value = String(refId(v)); axeDeduit('ed-' + c); }
   else if (['struct', 'modalite', 'format'].includes(f.t)) el.value = String(refId(v));
   else el.value = v ?? '';
@@ -615,6 +636,7 @@ function resetField(c){
 function readEdit(f){
   const el = document.getElementById('ed-' + f.c);
   if (f.t === 'publics') return ['L', ...[...el.querySelectorAll('input[data-pub]:checked')].map(i => Number(i.dataset.pub))];
+  if (f.t === 'formats') return ['L', ...[...el.querySelectorAll('input[data-fmt]:checked')].map(i => Number(i.dataset.fmt))];
   if (['action', 'struct', 'modalite', 'format'].includes(f.t)) return Number(el.value) || 0;
   if (f.t === 'num') return el.value === '' ? null : Number(el.value);
   if (f.t === 'int') return el.value === '' ? null : Math.round(Number(el.value));
@@ -629,7 +651,9 @@ async function saveEdits(){
   if (!vol) manque.push({ l:'Volet de rattachement', el:vSel });
   EDITS.filter(f => f.req).forEach(f => { const v = readEdit(f); if (!(f.t === 'action' || f.t === 'struct' ? v > 0 : String(v ?? '').trim())) manque.push({ l:f.l, el:document.getElementById('ed-' + f.c) }); });
   if (manque.length) { toast('Enregistrement impossible, champ(s) obligatoire(s) à renseigner : ' + manque.map(m => m.l).join(', ') + '.', true); if (manque[0].el) manque[0].el.focus(); return; }
-  EDITS.forEach(f => { const nv = readEdit(f); if (!sameVal(f, nv, p[f.c])) fields[f.c] = nv; });
+  if (HAS_ASSOC) { const champ = c => readEdit(EDITS.find(f => f.c === c)), a = champ('C_Structure_associee');
+    if (a && a === champ('C_Structure_porteuse')) { toast('La structure associée doit être différente de la structure porteuse.', true); return; } }
+  edits().forEach(f => { const nv = readEdit(f); if (!sameVal(f, nv, p[f.c])) fields[f.c] = nv; });
   if (vol !== refId(p.Volet)) fields.Volet = vol;
   if (!Object.keys(fields).length) { toast('Aucune correction à enregistrer.'); return; }
   await writeFields(p.id, fields, 'Corrections enregistrées.');
@@ -694,7 +718,7 @@ function paneInstr(p){
       <div class="t-sub" style="margin-bottom:8px">La proposition courante${kids.length ? ' et celles qui sont déjà fusionnées dans elle' : ''} rejoignent la proposition principale choisie. Celle-ci conserve son statut et reste celle qui sera versée ; elle pourra à son tour être fusionnée dans une autre.</div>
       ${cand.length ? `<div class="grid-f"><div class="fld"><label>Proposition principale</label><select id="fu-main"><option value="0">— choisir —</option>${cand.map(x => opt(x.id, `n° ${x.id} — ${x.Titre || 'Sans titre'} (${sCode(refId(x.Structure_porteuse))})${fusionnees(x.id).length ? ' · ' + descendants(x.id).length + ' fusionnée(s)' : ''}`, 0)).join('')}</select></div></div>
       <div class="row" style="margin-top:8px"><span class="section-title" style="margin:0">Reprendre dans la principale</span>
-        <label class="chk"><input type="checkbox" id="fu-obj" checked>les objectifs</label><label class="chk"><input type="checkbox" id="fu-pub" checked>les publics cibles</label><label class="chk"><input type="checkbox" id="fu-eff" checked>l'effectif et la durée (maximum des deux)</label></div>
+        <label class="chk"><input type="checkbox" id="fu-obj" checked>les objectifs</label><label class="chk"><input type="checkbox" id="fu-pub" checked>les publics cibles</label>${FMT_MULTI ? '<label class="chk"><input type="checkbox" id="fu-fmt" checked>les modalités pédagogiques</label>' : ''}<label class="chk"><input type="checkbox" id="fu-eff" checked>l'effectif et la durée (maximum des deux)</label></div>
       <div class="row" style="margin-top:8px"><button class="btn" onclick="doFusion()">Fusionner</button></div>` : '<div class="t-sub">Aucune autre proposition n\'est disponible comme proposition principale.</div>'}</div>` : ''}`;
 }
 async function saveInstr(){
@@ -720,6 +744,8 @@ async function doFusion(){
   if (document.getElementById('fu-pub').checked) { const u = [...new Set([...asIds(main.C_Publics ?? main.Public_cible), ...asIds(src.C_Publics ?? src.Public_cible)])]; if (u.join() !== asIds(main.C_Publics).join()) upd.C_Publics = ['L', ...u];
     const ma = String(main.C_Public_autre ?? main.Public_autre ?? '').trim(), sa = String(src.C_Public_autre ?? src.Public_autre ?? '').trim();
     if (sa && !ma.includes(sa)) upd.C_Public_autre = ma ? ma + ' ; ' + sa : sa; }
+  if (document.getElementById('fu-fmt')?.checked) {
+    const u = sansRepetition([...cFormats(main), ...cFormats(src)]); if (u.length !== cFormats(main).length) upd.C_Format = ['L', ...u]; }
   if (document.getElementById('fu-eff').checked) {                // effectif et durée : maximum des deux (jamais cumulés)
     const eMax = Math.max(num(cEff(main)) || 0, num(cEff(src)) || 0), dMax = Math.max(num(cDuree(main)) || 0, num(cDuree(src)) || 0);
     if (eMax > 0 && eMax !== (num(cEff(main)) || 0)) upd.C_Effectif_previsionnel = eMax;
@@ -744,9 +770,11 @@ const contactByEmail = e => { const k = lc(e); return k ? CONTACTS.find(c => lc(
 const contactName = c => clean(c.nom_prenom) || clean([c.NOM, c.PRENOM].filter(Boolean).join(' ')) || c.email;
 function versePlan(p){
   const members = groupMembers(p), act = refId(p.C_Action_SD ?? p.Action_SD), duree = num(cDuree(p)) || 0, eff = num(cEff(p)) || 0;
-  const structs = [...new Set(members.map(m => refId(m.C_Structure_porteuse ?? m.Structure_porteuse)).filter(Boolean))];
+  // La principale est celle de la proposition de tête ; les autres structures du groupe (porteuses ou associées) l'accompagnent.
+  const principale = refId(p.C_Structure_porteuse ?? p.Structure_porteuse);
+  const structs = sansRepetition([principale, ...members.flatMap(m => [refId(m.C_Structure_porteuse ?? m.Structure_porteuse), assocId(m)])]);
   const emails = []; members.forEach(m => { const e = lc(m.C_Email_contact || m.Email_contact); if (e && !emails.some(x => x.email === e)) emails.push({ email: e, struct: refId(m.C_Structure_porteuse ?? m.Structure_porteuse) }); });
-  return { members, structs, emails, act, axe: axeOf(act), modalite: refId(p.C_Modalite ?? p.Modalite), format: refId(p.C_Format ?? p.Format), articulation: (p.C_Articulation_parcours ?? p.Articulation_parcours) || '', publics: asIds(p.C_Publics ?? p.Public_cible),
+  return { members, structs, principale, emails, act, axe: axeOf(act), modalite: refId(p.C_Modalite ?? p.Modalite), formats: cFormats(p), articulation: (p.C_Articulation_parcours ?? p.Articulation_parcours) || '', publics: asIds(p.C_Publics ?? p.Public_cible),
     heures: duree, js: Math.round(duree * eff / jourHeures() * 100) / 100, volet: refId(p.Volet), annee: refId(p.Annee_scolaire), titre: clean(p.C_Titre ?? p.Titre), objectif: String(p.C_Objectifs ?? p.Objectifs ?? '').trim() };
 }
 function paneVerse(p){
@@ -760,7 +788,8 @@ function paneVerse(p){
   const pl = versePlan(p), grp = pl.members.length > 1;
   const dups = AF.filter(a => norm(a.titre) === norm(pl.titre) && refId(a.Annee_scolaire) === pl.annee);
   const sum = [['Titre', pl.titre || '–'], ['Objectifs', pl.objectif || '–'], ['Action du schéma directeur', pl.act ? aLib(pl.act) + '\n(' + axeLib(pl.act) + ')' : '–'],
-    ['Structure(s) porteuse(s)', pl.structs.map(sFull).join('\n') || '–'], ['Modalité', modLib(pl.modalite) || '–'], ['Modalité pédagogique', fmtLib(pl.format) || '–'], ['Articulation à un parcours', pl.articulation || '–'], ['Publics cibles', (pubLibs(['L', ...pl.publics]).join(', ') || '–') + (autreState(p).prec && autreState(p).coche ? '\nPrécision « Autres » : ' + autreState(p).prec + '\n(non reprise dans le catalogue : pas de colonne dédiée)' : '')],
+    ...(AF_PRINC ? [['Structure principale', sFull(pl.principale) || '–'], ['Structure(s) associée(s)', pl.structs.filter(i => i !== pl.principale).map(sFull).join('\n') || '–']]
+      : [['Structure(s) porteuse(s)', pl.structs.map(sFull).join('\n') || '–']]), ['Modalité', modLib(pl.modalite) || '–'], [FMT_MULTI ? 'Modalités pédagogiques' : 'Modalité pédagogique', pl.formats.map(fmtLib).join('\n') || '–'], ['Articulation à un parcours', pl.articulation || '–'], ['Publics cibles', (pubLibs(['L', ...pl.publics]).join(', ') || '–') + (autreState(p).prec && autreState(p).coche ? '\nPrécision « Autres » : ' + autreState(p).prec + '\n(non reprise dans le catalogue : pas de colonne dédiée)' : '')],
     ['Heures de formation', fmtN(pl.heures)], ['Journées stagiaires (JS)', fmtN(pl.js)], ['Année scolaire', (ANNEE[pl.annee] || {}).libelle || '–'], ['Statut', '(vide)']];
   const perio = (p.C_Periode && p.Periode && p.C_Periode !== p.Periode) ? `${p.C_Periode} (déposée : ${p.Periode})` : (p.C_Periode || p.Periode || '');
   const lieuxOpts = Object.values(LIEUX).filter(l => clean(l.Site) || clean(l.ville)).map(l => `<label class="chk"><input type="checkbox" data-lieu="${l.id}">${esc(clean(l.Site) || '—')}${clean(l.ville) ? ' (' + esc(clean(l.ville)) + ')' : ''}</label>`).join('');
@@ -786,6 +815,7 @@ function readVerse(p){
   if (!pl.titre) return { err: 'Le titre est vide (onglet Dépôt/Consolidation).' };
   if (!pl.act) return { err: 'Aucune action du schéma directeur : corrige-la dans l\'onglet Dépôt/Consolidation.' };
   if (!pl.annee) return { err: 'Année scolaire absente sur la proposition.' };
+  if (!AF_MULTI && pl.formats.length > 1) return { err: 'Le catalogue n\'accepte encore qu\'une modalité pédagogique (colonne id_format) : n\'en garde qu\'une ou fais évoluer la colonne.' };
   if (d1 === null || d2 === null) return { err: 'Renseigne la date de début et la date de fin.' };
   if (d2 < d1) return { err: 'La date de fin est antérieure à la date de début.' };
   if (!volet) return { err: 'Choisis le volet.' };
@@ -840,7 +870,8 @@ async function doVerse(){
     if (contactIds.length !== pl.emails.length) throw new Error('Un contact est introuvable après sa création : rien n\'a été versé.');
     const before = new Set((await fetchRows('Actions_formation')).map(r => r.id));
     const fields = { titre: pl.titre, objectif: pl.objectif, date_debut: v.d1, date_fin: v.d2, id_volet: v.volet, id_axe: pl.axe, id_action_axe: pl.act, id_structure: ['L', ...pl.structs],
-      id_modalite: pl.modalite, id_format: pl.format, articulation_parcours: pl.articulation, id_lieu: ['L', ...v.lieux], Annee_scolaire: pl.annee, Contacts: ['L', ...contactIds], id_publics: ['L', ...pl.publics], Degre: ['L', ...v.deg], JS_prevision: pl.js, heures_formation: pl.heures };
+      id_modalite: pl.modalite, id_format: AF_MULTI ? ['L', ...pl.formats] : (pl.formats[0] || 0), articulation_parcours: pl.articulation, id_lieu: ['L', ...v.lieux], Annee_scolaire: pl.annee, Contacts: ['L', ...contactIds], id_publics: ['L', ...pl.publics], Degre: ['L', ...v.deg], JS_prevision: pl.js, heures_formation: pl.heures };
+    if (AF_PRINC) fields.id_structure_principale = pl.principale;
     await grist.docApi.applyUserActions([['AddRecord', 'Actions_formation', null, fields]]);   // 2. l'action
     const created = (await fetchRows('Actions_formation')).filter(r => !before.has(r.id));
     if (created.length !== 1) throw new Error(`Impossible d'identifier l'action créée (${created.length} nouvelle(s) ligne(s)) : vérifie le catalogue des actions avant de recommencer.`);
@@ -852,7 +883,8 @@ async function doVerse(){
       if (a.titre !== pl.titre) bad.push('titre'); if (num(a.date_debut) !== v.d1 || num(a.date_fin) !== v.d2) bad.push('dates'); if (refId(a.id_action_axe) !== pl.act) bad.push('action SD');
       if (asIds(a.id_structure).sort().join() !== pl.structs.slice().sort().join()) bad.push('structures'); if (asIds(a.Contacts).sort().join() !== contactIds.slice().sort().join()) bad.push('contacts');
       if (num(a.heures_formation) !== pl.heures || num(a.JS_prevision) !== pl.js) bad.push('heures/JS');
-      if (refId(a.id_format) !== pl.format || refId(a.id_modalite) !== pl.modalite) bad.push('modalité/format');
+      if (asIds(a.id_format).sort().join() !== pl.formats.slice().sort().join() || refId(a.id_modalite) !== pl.modalite) bad.push('modalité/format');
+      if (AF_PRINC && refId(a.id_structure_principale) !== pl.principale) bad.push('structure principale');
       if ((a.articulation_parcours || '') !== pl.articulation) bad.push('articulation');
     }
     renderAll();

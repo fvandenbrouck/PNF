@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Catalogue public des actions de formation</title>
+<!-- Version v63 : structure principale en tête et distinguée des structures associées (Actions_formation.id_structure_principale) ; plusieurs modalités pédagogiques affichées et filtrables -->
 <!-- Version v46 : filtre Degrés robuste + filtre Année scolaire -->
 <!-- Version corrigée : filtre Degrés depuis Degres.nom_deg -->
 <!-- Version v48 : filtres alignés widget-cartes + lieux + correction mode sombre -->
@@ -385,11 +386,13 @@ html, body, input, select, textarea, button {
 }
 .tag-axe     { background: rgba(27,58,107,.08); color: var(--navy); }
 .tag-struct  { background: rgba(168,221,216,.3); color: #1a6b65; }
+.tag-struct.assoc { background:transparent; border:1px dashed rgba(26,107,101,.55); }
 .tag-periode { background: rgba(27,58,107,.10); color: var(--navy); font-weight: 700; font-family: 'DM Mono', monospace; }
 .tag-contact { background: var(--lilas); color: var(--navy); font-family: 'DM Mono', monospace; font-size: 8.5px; }
 .tag-public  { background: rgba(245,160,168,.18); color: #7a2735; }
 .tag-modal   { background: rgba(245,160,168,.2); color: #8a2030; }
 .tag-format  { background: rgba(168,221,216,.35); color: #1a6b65; }
+.tag.tag-format { white-space:normal; }
 .tag-artic   { background: rgba(232,232,245,.9); color: #1B3A6B; }
 .tag-days    { background: rgba(27,58,107,.06); color: var(--ink2); }
 
@@ -585,7 +588,7 @@ html, body, input, select, textarea, button {
 </div>
 
 <script>
-console.info('[widget-cartes-public] v60 modalité pédagogique chargé');
+console.info('[widget-cartes-public] v63 structure principale et modalités pédagogiques multiples chargées');
 
 // Widget public — lecture seule.
 // Important : ce widget ne demande que l'accès « read table » et ne contient aucune action AddRecord/UpdateRecord.
@@ -904,10 +907,24 @@ function lieuxForAction(a) {
   return [...new Set(lieux)];
 }
 
+let STRUCT_ROWS = [];
+// Structure principale en tête ; les autres sont associées. Sans principale renseignée, aucune distinction.
+// La vue fournit des libellés, la table complète des identifiants : les deux formes sont reconnues.
+function structuresOf(a) {
+  const liste = listText(a, 'id_structure'), brut = a.id_structure_principale;
+  const r = STRUCT_ROWS.find(x => Number(x.id) === Number(brut));
+  const noms = (r ? [r.libelle, r.code] : [typeof brut === 'string' ? brut : '']).map(cleanDisplay).filter(Boolean);
+  const principale = liste.find(s => noms.includes(s)) || '';
+  return { principale, liste: principale ? [principale, ...liste.filter(s => s !== principale)] : liste };
+}
+const structTag = (s, principale) => principale && s !== principale ? `<span class="tag tag-struct assoc" title="Structure associée">${esc(s)}</span>` : `<span class="tag tag-struct"${principale ? ' title="Structure principale"' : ''}>${esc(s)}</span>`;
+const formatList = a => asList(get(a, 'id_format')).map(formatValue).filter(Boolean);
+
 async function loadPerimeterIfAllowed() {
   try {
     const t = await grist.docApi.fetchTable('Structures');
     const rows = (t.id || []).map((id, i) => { const r = { id }; Object.keys(t).forEach(k => { if (k !== 'id') r[k] = t[k][i]; }); return r; });
+    STRUCT_ROWS = rows;
     await resolvePerimeter(rows);
   } catch (e) { PERIM_IDS = null; PERIM_LABELS = null; }
 }
@@ -1418,7 +1435,7 @@ function buildFilters() {
   fillFilterFromValues('f-public', PUBLIC_VALUES.length ? PUBLIC_VALUES : [...new Set(ALL.flatMap(publicList))]);
   fillFilterFromValues('f-degre', DEGRE_VALUES.length ? DEGRE_VALUES : [...new Set(ALL.flatMap(degreList))]);
   fillFilterFromValues('f-modal', MODALITE_VALUES.length ? MODALITE_VALUES : [...new Set(ALL.map(modaliteText).filter(Boolean))]);
-  fillFilterFromValues('f-format', FORMAT_VALUES.length ? FORMAT_VALUES : [...new Set(ALL.map(formatText).filter(Boolean))]);
+  fillFilterFromValues('f-format', FORMAT_VALUES.length ? FORMAT_VALUES : [...new Set(ALL.flatMap(formatList))]);
   fillFilterFromValues('f-statut', STATUT_VALUES.length ? STATUT_VALUES : [...new Set(ALL.map(statutText).filter(Boolean))]);
 }
 
@@ -1522,7 +1539,7 @@ function applyFilters() {
     if (!matchList(publicList(a), pub)) return false;
     if (!matchList(degreList(a), degre)) return false;
     if (!matchText(modaliteText(a), modal)) return false;
-    if (!matchText(formatText(a), format)) return false;
+    if (!matchList(formatList(a), format)) return false;
     if (!matchText(statutText(a), statut)) return false;
     if (journeeIGOnly && !getJourneeIG(a)) return false;
     if (search && !searchableText(a).includes(search)) return false;
@@ -1565,7 +1582,7 @@ function openModal(a) {
   ].filter(Boolean).join(' · ');
 
   const publics = publicList(a);
-  const structs = listText(a, 'id_structure');
+  const { principale, liste: structs } = structuresOf(a);
   const degres = degreList(a);
   const modalite = modaliteText(a);
   const formatLib = formatText(a);
@@ -1590,11 +1607,11 @@ function openModal(a) {
       ${section('Axe', axeLib ? `<div class="detail-tags"><span class="tag tag-axe">${esc(axeLib)}</span></div>` : '')}
       ${section('Action du schéma directeur', actionAxe ? `<div class="detail-text">${esc(actionAxe)}</div>` : '')}
       ${section('Modalité', modalite ? `<div class="detail-tags"><span class="tag tag-modal">${esc(modalite)}</span></div>` : '')}
-      ${section('Modalité pédagogique', formatLib ? `<div class="detail-tags"><span class="tag tag-format">${esc(formatLib)}</span></div>` : '')}
+      ${section('Modalité pédagogique', formatLib ? tagList(formatList(a), 'tag-format') : '')}
       ${section('Articulation', tagList(artic, 'tag-artic'))}
       ${section('Lieux', tagList(lieux, 'tag-days'))}
       ${section('Statut', statut ? `<div class="detail-tags"><span class="tag tag-days">${esc(statut)}</span></div>` : '')}
-      ${section('Structure porteuse', tagList(structs, 'tag-struct'))}
+      ${section(structs.length > 1 ? 'Structures porteuses' : 'Structure porteuse', structs.length ? `<div class="detail-tags">${structs.map(s => structTag(s, principale)).join('')}</div>` : '')}
       ${section('Publics cibles', tagList(publics, 'tag-public'))}
       ${section('Code GAIA', gaia ? `<div class="detail-tags"><span class="tag tag-days">GAIA&nbsp;${esc(gaia)}</span></div>` : '')}
       ${section('Journées stagiaires', days ? `<div class="detail-tags"><span class="tag tag-days">${esc(days)}</span></div>` : '')}
@@ -1620,7 +1637,7 @@ function cardHtml(a, i) {
   const artic = articulationList(a);
   const lieux = lieuxForAction(a);
   const statut = statutText(a);
-  const structs = listText(a, 'id_structure');
+  const { principale, liste: structs } = structuresOf(a);
   const publics = publicList(a);
   const degres = degreList(a);
   const periode = periodeText(a);
@@ -1651,10 +1668,10 @@ function cardHtml(a, i) {
         <div class="card-meta">
           ${axeLib ? `<div class="meta-row"><span class="meta-label">Axe</span><div class="meta-value"><span class="tag tag-axe">${esc(axeLib)}</span></div></div>` : ''}
           ${actionAxe ? `<div class="meta-row"><span class="meta-label">Action</span><div class="meta-value"><span class="tag tag-axe">${esc(actionAxe)}</span></div></div>` : ''}
-          ${structs.length ? `<div class="meta-row"><span class="meta-label">Structure</span><div class="meta-value tags">${structs.map(s => `<span class="tag tag-struct">${esc(s)}</span>`).join('')}</div></div>` : ''}
+          ${structs.length ? `<div class="meta-row"><span class="meta-label">Structure</span><div class="meta-value tags">${structs.map(s => structTag(s, principale)).join('')}</div></div>` : ''}
           ${periode ? `<div class="meta-row"><span class="meta-label">Période</span><div class="meta-value"><span class="tag tag-periode">📅 ${esc(periode)}</span></div></div>` : ''}
           ${modalLib ? `<div class="meta-row"><span class="meta-label">Modalité</span><div class="meta-value"><span class="tag tag-modal">${esc(modalLib)}</span></div></div>` : ''}
-          ${formatLib ? `<div class="meta-row"><span class="meta-label">Modalité pédagogique</span><div class="meta-value"><span class="tag tag-format">${esc(formatLib)}</span></div></div>` : ''}
+          ${formatLib ? `<div class="meta-row"><span class="meta-label">Modalité pédagogique</span><div class="meta-value tags">${formatList(a).map(f => `<span class="tag tag-format">${esc(f)}</span>`).join('')}</div></div>` : ''}
           ${artic.length ? `<div class="meta-row"><span class="meta-label">Articulation</span><div class="meta-value tags">${artic.map(x => `<span class="tag tag-artic">${esc(x)}</span>`).join('')}</div></div>` : ''}
           ${lieux.length ? `<div class="meta-row"><span class="meta-label">Lieux</span><div class="meta-value tags">${lieux.map(l => `<span class="tag tag-days">${esc(l)}</span>`).join('')}</div></div>` : ''}
           ${statut ? `<div class="meta-row"><span class="meta-label">Statut</span><div class="meta-value"><span class="tag tag-days">${esc(statut)}</span></div></div>` : ''}
