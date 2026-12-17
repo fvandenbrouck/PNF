@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import Excel des propositions PNF</title>
-<!-- Version v1 : import dans Propositions_PNF du modèle Excel de dépôt groupé (scripts/gen_modele_excel.py). Contrôle ligne par ligne, reconnaissance des publics, doublons, aperçu corrigeable, création seule. Droits : table Droits_arbitrage (Importer = structures du périmètre Perimetre_<profil> ; Importer_tout = toutes). Le classeur est lu dans le navigateur, sans bibliothèque externe. -->
+<!-- Version v1.1 (17/12/2026) : le fichier est refusé en entier, sans lire aucune ligne, s'il ne respecte pas la structure du modèle (feuilles, colonnes, clés de la ligne 4, cellules hors modèle). Version v1 : import dans Propositions_PNF du modèle Excel de dépôt groupé (scripts/gen_modele_excel.py). Contrôle ligne par ligne, reconnaissance des publics, doublons, aperçu corrigeable, création seule. Droits : table Droits_arbitrage (Importer = structures du périmètre Perimetre_<profil> ; Importer_tout = toutes). Le classeur est lu dans le navigateur, sans bibliothèque externe. -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -74,6 +74,14 @@ const LABELS = {
   Effectif_previsionnel:'Effectif prévisionnel', Lieu:'Lieu', Arr_besoins:'Arrêté : évaluation des besoins', Arr_prerequis:'Arrêté : prérequis', Arr_apports:'Arrêté : apports',
   Arr_activite:'Arrêté : mise en activité', Arr_acquis:'Arrêté : évaluation des acquis', Arr_programme:'Arrêté : programme transmis', Orientation_SD:'Orientations'
 };
+const FEUILLES_MODELE = ['Notice', 'Propositions', 'Listes'];   // feuilles du modèle (« Listes » est masquée)
+const ORI = 'Orientation_SD:';
+/** Clés attendues sur la ligne 4 : une par champ du modèle, plus une colonne par orientation du schéma directeur. */
+const expectedKeys = () => [...Object.keys(LABELS).filter(k => k !== 'Orientation_SD'), ...(CHOICES.Orientation_SD || []).map(o => ORI + o)];
+const sameKey = (a, b) => a === b || (a.startsWith(ORI) && b.startsWith(ORI) && norm(a) === norm(b));
+const keyLabel = k => k.startsWith(ORI) ? `orientation « ${k.slice(ORI.length)} »` : (LABELS[k] || k);
+const colLetter = n => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+class RefusModele extends Error { constructor(problems){ super('Fichier non conforme au modèle'); this.problems = problems; } }
 const TEXT_KEYS = ['Email_contact','Titre','Objectifs','Contexte','Lieu','Public_autre'];
 const REF_KEYS = { Structure_porteuse:1, Action_SD:1, Modalite:1, Format:1 };
 const CHOICE_KEYS = ['Action_pluriannuelle',REPORT_KEY,'Periode','Articulation_parcours','Arr_besoins','Arr_prerequis','Arr_apports','Arr_activite','Arr_acquis','Arr_programme'];
@@ -96,7 +104,7 @@ const SYNONYMES = {
 let STRUCT = [], ACTIONS = [], MODALITES = [], FORMATS = [], PUBLICS = [], EXISTING = [], PARAMS = {};
 let CHOICES = { ...CHOICES_DEFAUT }, REQUIRED = new Set(REQUIRED_DEFAUT);
 let ACCESS = null;                                 // { profil, tout }
-let FILE_NAME = '', ROWS = [], FILE_WARNINGS = [], WRITING = false, REPORT = null, FILE_ERROR = '';
+let FILE_NAME = '', ROWS = [], FILE_WARNINGS = [], WRITING = false, REPORT = null, FILE_ERROR = '', FILE_REFUS = [];
 let DATE_RECEPTION = '';
 
 /* ============================== utilitaires ============================== */
@@ -146,13 +154,14 @@ const els = (node, name) => Array.from(node.getElementsByTagNameNS('*', name));
 const richText = node => els(node, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
 const colIndex = ref => ref.replace(/\d+$/, '').split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 
-/** Lit la feuille « Propositions » : { numéro de ligne → { numéro de colonne → texte } }. */
+/** Lit le classeur : { sheets: noms des feuilles, rows: feuille « Propositions » sous la forme { numéro de ligne → { numéro de colonne → texte } }, ou null si elle manque }. */
 async function readSheet(buffer){
   const get = await unzip(buffer);
   const wbText = await get('xl/workbook.xml'), relText = await get('xl/_rels/workbook.xml.rels');
   if (!wbText || !relText) throw new Error('Ce fichier n\'est pas un classeur Excel (.xlsx).');
-  const sheet = els(xml(wbText), 'sheet').find(s => s.getAttribute('name') === 'Propositions');
-  if (!sheet) throw new Error('Feuille « Propositions » introuvable : utilisez le modèle de dépôt groupé.');
+  const allSheets = els(xml(wbText), 'sheet'), sheets = allSheets.map(s => s.getAttribute('name'));
+  const sheet = allSheets.find(s => s.getAttribute('name') === 'Propositions');
+  if (!sheet) return { sheets, rows: null };
   const rid = sheet.getAttribute('r:id') || sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
   const rel = els(xml(relText), 'Relationship').find(r => r.getAttribute('Id') === rid);
   const target = rel.getAttribute('Target');
@@ -170,7 +179,37 @@ async function readSheet(buffer){
     const row = Number(ref.match(/\d+$/)[0]);
     (out[row] = out[row] || {})[colIndex(ref)] = value;
   });
-  return out;
+  return { sheets, rows: out };
+}
+
+/** Conformité à la structure du modèle. Renvoie la liste des défauts ; le fichier est refusé en entier s'il y en a un. */
+function controleModele({ sheets, rows }){
+  const pb = [];
+  const manque = FEUILLES_MODELE.filter(f => !sheets.includes(f)), enTrop = sheets.filter(f => !FEUILLES_MODELE.includes(f));
+  if (manque.length) pb.push(`Feuille(s) absente(s) : ${manque.map(f => `« ${f} »`).join(', ')}.`);
+  if (enTrop.length) pb.push(`Feuille(s) en trop : ${enTrop.map(f => `« ${f} »`).join(', ')}. Le modèle ne comporte que ${FEUILLES_MODELE.map(f => `« ${f} »`).join(', ')}.`);
+  if (!rows) return pb;
+  const keys = rows[4] || {}, present = Object.values(keys), attendues = expectedKeys();
+  const connue = v => attendues.some(e => sameKey(v, e));
+  if (!present.some(connue)) {                  // aucune clé du modèle en ligne 4 : fichier décalé, ou autre fichier
+    const ailleurs = Object.keys(rows).map(Number).find(n => n !== 4 && Object.values(rows[n]).filter(connue).length >= 3);
+    pb.push(ailleurs ? `Les clés techniques du modèle se trouvent à la ligne ${ailleurs} au lieu de la ligne 4 : des lignes ont été insérées ou supprimées au-dessus.`
+      : 'La ligne 4 du modèle (clés techniques, masquée) est vide ou ne contient pas les clés attendues : le fichier n\'est pas issu du modèle de dépôt groupé.');
+    return pb;
+  }
+  const liste = (a, f = x => x) => a.length > 8 ? a.slice(0, 8).map(f).join(' ; ') + ` ; … (${a.length - 8} de plus)` : a.map(f).join(' ; ');
+  const absentes = attendues.filter(e => !present.some(k => sameKey(k, e)));
+  const inconnues = present.filter(k => !connue(k));
+  const doubles = [...new Set(present.filter((k, i) => present.findIndex(x => sameKey(x, k)) !== i))];
+  if (absentes.length) pb.push(`Colonnes absentes du modèle : ${liste(absentes, keyLabel)}.`);
+  if (inconnues.length) pb.push(`Colonnes qui ne figurent pas dans le modèle : ${liste(inconnues)}.`);
+  if (doubles.length) pb.push(`Colonnes en double : ${liste(doubles, keyLabel)}.`);
+  const sansIntitule = Object.keys(keys).map(Number).filter(c => !rows[2]?.[c]);
+  if (sansIntitule.length) pb.push(`Intitulé supprimé (ligne 2), colonne(s) ${liste(sansIntitule, colLetter)}.`);
+  const dehors = new Set();
+  Object.keys(rows).map(Number).filter(n => n >= 5).forEach(n => Object.keys(rows[n]).forEach(c => { if (!(c in keys)) dehors.add(Number(c)); }));
+  if (dehors.size) pb.push(`Des cellules sont remplies en dehors des colonnes du modèle (colonne(s) ${liste([...dehors].sort((a, b) => a - b), colLetter)}).`);
+  return pb;
 }
 
 /* ============================== reconnaissance des publics ============================== */
@@ -272,20 +311,13 @@ function markDuplicates(){
 }
 
 async function handleFile(file){
-  FILE_ERROR = ''; ROWS = []; FILE_WARNINGS = []; REPORT = null; FILE_NAME = file.name;
+  FILE_ERROR = ''; FILE_REFUS = []; ROWS = []; FILE_WARNINGS = []; REPORT = null; FILE_NAME = file.name;
   try {
     if (file.size > MAX_FILE) throw new Error('Fichier trop volumineux (5 Mo au maximum).');
-    const sheet = await readSheet(await file.arrayBuffer());
-    const keys = sheet[4] || {};
-    const present = new Set(Object.values(keys));
-    const missing = Object.keys(LABELS).filter(k => k !== 'Orientation_SD' && REQUIRED.has(k) && !present.has(k));
-    if (missing.length) throw new Error(`Ce fichier ne correspond pas au modèle de dépôt groupé (colonnes absentes : ${missing.map(k => LABELS[k]).join(', ')}).`);
-    const optional = Object.keys(LABELS).filter(k => k !== 'Orientation_SD' && !present.has(k));
-    if (optional.length) FILE_WARNINGS.push(`Colonnes absentes du fichier, qui resteront vides : ${optional.map(k => LABELS[k]).join(', ')}.`);
-    const unknown = Object.values(keys).filter(k => !(k in LABELS) && !k.startsWith('Orientation_SD:'));
-    if (unknown.length) FILE_WARNINGS.push(`Colonnes ignorées : ${unknown.join(', ')}.`);
-    const unkeyed = Object.keys(sheet).some(n => n >= 5 && Object.keys(sheet[n]).some(c => !(c in keys)));
-    if (unkeyed) FILE_WARNINGS.push('Des cellules hors des colonnes du modèle sont remplies : elles sont ignorées.');
+    const book = await readSheet(await file.arrayBuffer());
+    const problems = controleModele(book);
+    if (problems.length) throw new RefusModele(problems);
+    const sheet = book.rows, keys = sheet[4];
     const numbers = Object.keys(sheet).map(Number).filter(n => n >= 5).sort((a, b) => a - b);
     const data = numbers.map(n => [n, Object.fromEntries(Object.entries(sheet[n]).filter(([c]) => c in keys).map(([c, v]) => [keys[c], v]))]).filter(([, c]) => Object.keys(c).length);
     if (!data.length) throw new Error('Aucune proposition à partir de la ligne 5.');
@@ -295,7 +327,7 @@ async function handleFile(file){
     ROWS = data.map(([n, c]) => checkRow(n, c));
     markDuplicates();
     ROWS.forEach(r => { r.selected = !r.errors.length && !r.duplicate; });
-  } catch (e) { console.error(e); FILE_ERROR = e.message || String(e); ROWS = []; }
+  } catch (e) { if (e instanceof RefusModele) FILE_REFUS = e.problems; else { console.error(e); FILE_ERROR = e.message || String(e); } ROWS = []; }
   render();
 }
 
@@ -387,6 +419,7 @@ function render(){
     </div>
     ${PARAMS.date_limite && DATE_RECEPTION > PARAMS.date_limite ? '<div class="msg warn">Cette date de réception est postérieure à la date limite de dépôt.</div>' : ''}
     ${FILE_ERROR ? `<div class="msg err">${esc(FILE_ERROR)}</div>` : ''}
+    ${FILE_REFUS.length ? `<div class="msg err" role="alert"><b>Fichier refusé : il ne respecte pas le modèle de dépôt groupé.</b> Aucune ligne n'a été lue ni importée.<ul>${FILE_REFUS.map(x => `<li>${esc(x)}</li>`).join('')}</ul>Recopiez les propositions (collage des valeurs seules) dans la dernière version du modèle, sans modifier ses feuilles ni ses colonnes, puis déposez-le à nouveau.</div>` : ''}
     ${FILE_WARNINGS.map(w => `<div class="msg warn">${esc(w)}</div>`).join('')}
   </div>`;
   if (REPORT) {

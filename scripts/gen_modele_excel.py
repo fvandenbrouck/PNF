@@ -316,6 +316,25 @@ def build():
     return cols
 
 
+def verifier_widget(cols):
+    """Le widget d'import refuse tout fichier dont les colonnes diffèrent de son tableau LABELS : signale l'écart."""
+    html = (g.ROOT / "widget-import-propositions.html").read_text(encoding="utf-8")
+    bloc = re.search(r"const LABELS = \{(.*?)\n\};", html, re.S).group(1)
+    report = re.search(r"const REPORT_KEY = '([^']+)'", html).group(1)
+    attendues = {report if k == "[REPORT_KEY]" else k for k in re.findall(r"(\[REPORT_KEY\]|[A-Za-z_]+):", bloc)}
+    attendues.discard("Orientation_SD")
+    generees = {c["key"] for c in cols if not c["key"].startswith("Orientation_SD:")}
+    if attendues == generees:
+        print("Widget d'import : colonnes conformes à ce modèle.")
+        return
+    print("ATTENTION : widget-import-propositions.html refusera les fichiers de ce modèle (colonnes différentes).")
+    if generees - attendues:
+        print("  - à ajouter à LABELS du widget :", ", ".join(sorted(generees - attendues)))
+    if attendues - generees:
+        print("  - dans LABELS mais absentes du modèle :", ", ".join(sorted(attendues - generees)))
+
+
 if __name__ == "__main__":
     cols = build()
     print(f"{OUT.name} : {len(cols)} colonnes, {NB_LIGNES} lignes de saisie")
+    verifier_widget(cols)
