@@ -7,6 +7,7 @@
 <!-- Version v1 : calendrier semaine par semaine des dates de session (table Dates_sessions, onglet « Date des sessions » du Journal de bord) ; sessions multi-jours étalées, dates validées / prévisionnelles, présentiel / distanciel ; modale de détail en lecture seule -->
 <!-- Version v2 : bascule Semaine / Mois (vue mensuelle : sessions étalées sur leurs jours, 3 lignes par semaine puis « +N », clic sur un jour ou « +N » pour ouvrir la semaine ; liste chronologique sur téléphone) ; la vue choisie est mémorisée -->
 <!-- Version v3 : troisième vue « Gantt » (année scolaire, zoom jours / semaines / mois / trimestres) : une ligne par action avec sa barre (date de début à date de fin, colorée selon le dernier statut de suivi), ses sessions (Dates_sessions) et ses jalons (COPIL, échéance) ; regroupement au choix (volet, axe, responsable de suivi, structure) ; actions annulées, fusionnées ou reportées masquées par défaut ; actions sans dates listées à part ; infobulles ; impression / PDF et export CSV -->
+<!-- Version v4 : vue Public pour toute personne ayant accès au document (sessions validées seulement ; actions annulées, fusionnées ou reportées écartées ; ni responsables, ni COPIL, ni statuts, ni commentaires, ni présents) ; sessions sur plusieurs jours étalées même quand ModaliteX n’est pas lisible -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -291,7 +292,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v3 vues semaine / mois / Gantt chargé');
+console.info('[widget-calendrier-sessions] v4 vues semaine / mois / Gantt, vue Public, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
@@ -330,6 +331,8 @@ function refIds(raw){
   return [...new Set(out)];
 }
 function refId(raw){ return refIds(raw)[0] || ''; }
+// Table de libellés illisible (règles d'accès) : labelFor renvoie l'identifiant, qu'on n'affiche pas.
+function noId(s){ return /^\d+$/.test(String(s??'').trim()) ? '' : s; }
 function labelFor(v,map){ const id=refId(v)||String(v||'').trim(); const raw=String(v||'').trim(); const clean=stripEmail(raw); return map[id] || map[raw] || map[clean] || clean; }
 function labelsFor(v,map){
   const ids=refIds(v); const byIds=ids.map(id=>map[id]).filter(Boolean); if(byIds.length) return byIds;
@@ -344,8 +347,8 @@ function boolValue(v){ if(v===true) return true; if(v===false || v===null || v==
 function parseNum(v){ if(v===null||v===undefined||v==='') return null; if(typeof v==='number') return Number.isFinite(v)?v:null; const n=Number(String(v).replace(/\s/g,'').replace(',','.')); return Number.isFinite(n)?n:null; }
 function getTitre(a){ return firstText(a,['Titre','titre','title']) || 'Sans titre'; }
 function getCodeGaia(a){ return firstText(a,['Code_GAIA','Code GAIA','code_gaia','GAIA','Code']); }
-function getAnnee(a){ const raw = a.Annee_scolaire ?? a['Année scolaire'] ?? a.annee_scolaire ?? a.Annee ?? a['Année'] ?? a.id_annee; const label=labelFor(raw, ANNEE_MAP); if(label && !/^\d+$/.test(String(label).trim())) return label; const txt=firstText(a,['Annee_scolaire','Année scolaire','annee_scolaire','Annee','Année']); return txt && !/^\d+$/.test(String(txt).trim()) ? txt : (label || txt || ''); }
-function getStructures(a){ return labelsFor(a.id_structure || a.Structure || a.Structures, STRUCT_MAP); }
+function getAnnee(a){ const raw = a.Annee_scolaire ?? a['Année scolaire'] ?? a.annee_scolaire ?? a.Annee ?? a['Année'] ?? a.id_annee; const label=labelFor(raw, ANNEE_MAP); if(label && !/^\d+$/.test(String(label).trim())) return label; const txt=firstText(a,['Annee_scolaire','Année scolaire','annee_scolaire','Annee','Année']); return txt && !/^\d+$/.test(String(txt).trim()) ? txt : noId(label || txt || ''); }
+function getStructures(a){ return labelsFor(a.id_structure || a.Structure || a.Structures, STRUCT_MAP).filter(noId); }
 function getResponsablesAction(a){ return labelsFor(a.Responsable_suivi || a.responsable_suivi || a.Responsable || a.responsable, CONTACT_MAP); }
 
 // ---- Dates : tout est calculé en jours entiers UTC (une date Grist est un minuit UTC), sans décalage de fuseau ----
@@ -364,17 +367,24 @@ function fmtShort(n){ const d=dateOf(n); return `${d.getUTCDate()} ${MONTHS[d.ge
 function fmtFull(n){ const d=dateOf(n); return `${DAY_NAMES[(d.getUTCDay()+6)%7]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; }
 function isoWeek(n){ const d=dateOf(n); const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())); const dow=t.getUTCDay()||7; t.setUTCDate(t.getUTCDate()+4-dow); const y0=new Date(Date.UTC(t.getUTCFullYear(),0,1)); return Math.ceil(((t-y0)/DAY_MS+1)/7); }
 
-// ---- Accès : Chefferie / Responsable_suivi / Referent_IGESR / Doyen / Owner ----
-// Referent_IGESR et Doyen voient le calendrier mais ne peuvent pas ouvrir le détail d'une session (comme le calendrier des COPIL).
+// ---- Accès ----
+// Complet : Owner, Chefferie, Responsable_suivi.
+// Lecture seule : Referent_IGESR et Doyen voient le calendrier mais ne peuvent pas ouvrir le détail d'une session (comme le calendrier des COPIL).
+// Public : toute autre personne ayant accès au document : sessions validées, sans suivi. Ces filtres sont de l'affichage ;
+// ce qui est réellement lisible dépend des règles d'accès du document.
 async function resolveAccess(){
   try {
     const rows = toRows(await grist.docApi.fetchTable('Utilisateurs'));
     if (rows.length > 1) return 'Owner';
-    if (rows.length === 1) { const cls = rows[0].ClasseNom; return ['Chefferie','Responsable_suivi','Referent_IGESR','Doyen'].includes(cls) ? cls : null; }
-    return null;
-  } catch(e) { console.warn('[calendrier-sessions] vérification des droits impossible :', e); return null; }
+    const cls = rows.length === 1 ? rows[0].ClasseNom : '';
+    return ['Chefferie','Responsable_suivi','Referent_IGESR','Doyen'].includes(cls) ? cls : 'Public';
+  } catch(e) { console.warn('[calendrier-sessions] vérification des droits impossible, vue Public :', e); return 'Public'; }
 }
 function isReadOnlyViewer(){ return CURRENT_CLASS === 'Referent_IGESR' || CURRENT_CLASS === 'Doyen'; }
+function isPublic(){ return CURRENT_CLASS === 'Public'; }
+function hasSuivi(){ return !isReadOnlyViewer() && !isPublic(); }        // statuts, échéances, responsables, commentaires, fiche action
+function hasStructure(){ return !isReadOnlyViewer(); }
+function canOpenSession(){ return !isReadOnlyViewer(); }
 async function fetchSafe(name){ try { return await grist.docApi.fetchTable(name); } catch(e) { console.warn('[calendrier-sessions] table inaccessible :', name, e); return {id:[]}; } }
 
 async function loadData(){
@@ -382,15 +392,9 @@ async function loadData(){
   try{
     let attempts=0; while(!grist.docApi && attempts<20){ await new Promise(r=>setTimeout(r,100)); attempts++; }
     CURRENT_CLASS = await resolveAccess();
-    const wrap=document.getElementById('cal-wrap');
-    if(!CURRENT_CLASS){
-      ['.toolbar','#weekbar','#legend'].forEach(s=>{ const el=document.querySelector(s); if(el) el.style.display='none'; });
-      wrap.innerHTML=`<div class="empty"><p>Accès réservé</p><span>Cette page est réservée à la Chefferie, aux Responsables de suivi, aux Référents IGESR et aux Doyens.</span></div>`;
-      return;
-    }
-    ['.toolbar','#weekbar','#legend'].forEach(s=>{ const el=document.querySelector(s); if(el) el.style.display=''; });
+    const skip = () => Promise.resolve({id:[]});   // Public : ni contacts, ni journal de bord
     const [actions, contacts, lieux, modalitex, structs, annees, dates, journal, statuts, statutAction, volets, axes] = await Promise.all([
-      fetchSafe('Actions_formation'), fetchSafe('Contacts'), fetchSafe('Lieux'), fetchSafe('ModaliteX'), fetchSafe('Structures'), fetchSafe('Annees'), fetchSafe('Dates_sessions'), fetchSafe('Journal_Actions'), fetchSafe('Statuts_suivi'), fetchSafe('Statut'), fetchSafe('Volets'), fetchSafe('Axes')
+      fetchSafe('Actions_formation'), isPublic()?skip():fetchSafe('Contacts'), fetchSafe('Lieux'), fetchSafe('ModaliteX'), fetchSafe('Structures'), fetchSafe('Annees'), fetchSafe('Dates_sessions'), isPublic()?skip():fetchSafe('Journal_Actions'), isPublic()?skip():fetchSafe('Statuts_suivi'), fetchSafe('Statut'), fetchSafe('Volets'), fetchSafe('Axes')
     ]);
     ALL_ACTIONS=toRows(actions); DATES_ROWS=toRows(dates);
     CONTACT_MAP=Object.fromEntries(toRows(contacts).map(r=>[String(r.id),contactLabel(r)]).filter(([,v])=>v));
@@ -404,13 +408,16 @@ async function loadData(){
     STATUT_ACTION_MAP=Object.fromEntries(toRows(statutAction).map(r=>[String(r.id),firstText(r,['statut','Statut','label','Label'])]).filter(([,v])=>v));
     VOLET_MAP=Object.fromEntries(toRows(volets).map(r=>[String(r.id),simpleLabel(r)]).filter(([,v])=>v));
     AXE_MAP=Object.fromEntries(toRows(axes).map(r=>[String(r.id),simpleLabel(r)]).filter(([,v])=>v));
+    if(isPublic()){ ALL_ACTIONS=ALL_ACTIONS.filter(a=>!isExcludedAction(a)); DATES_ROWS=DATES_ROWS.filter(d=>boolValue(d.Validee)); }
     JOURNAL_BY_ACTION={};
     JOURNAL_ROWS.forEach(j=>{ const id=String(refId(j.Action)); if(id) (JOURNAL_BY_ACTION[id]=JOURNAL_BY_ACTION[id]||[]).push(j); });
     Object.values(JOURNAL_BY_ACTION).forEach(l=>l.sort((a,b)=>(dayNumOfValue(b.Date)||0)-(dayNumOfValue(a.Date)||0) || b.id-a.id));
     buildSessions();
     if(ANCHOR===null){ ANCHOR=todayNum(); try{ const v=localStorage.getItem('pnf-calendrier-sessions-vue'); if(v==='month'||v==='week'||v==='gantt') VIEW=v; const z=localStorage.getItem('pnf-gantt-echelle'); if(ZOOMS[z]) GZOOM=z; const g=localStorage.getItem('pnf-gantt-groupe'); if(GROUPS[g]) GGROUP=g; }catch(e){} }
-    // Doyens et Référents IGESR : pas de lecture des responsables de suivi ni des structures porteuses (règles d'accès de Actions_formation).
-    document.getElementById('f-responsable-suivi').parentElement.style.display = isReadOnlyViewer() ? 'none' : '';
+    document.getElementById('f-responsable-suivi').parentElement.style.display = hasSuivi() ? '' : 'none';
+    document.getElementById('f-etat').parentElement.style.display = isPublic() ? 'none' : '';
+    document.querySelector('.tb-title span').textContent = isPublic() ? 'PNF · sessions validées' : 'Pilotage PNF';
+    document.getElementById('f-search').placeholder = isPublic() ? 'Rechercher une action, un lieu…' : 'Rechercher une action, un commentaire…';
     initGanttBar();
     fillFilters(); LOADED=true; render();
   }catch(e){ console.error(e); document.getElementById('cal-wrap').innerHTML=`<div class="empty"><p>Erreur de chargement</p><span>${esc(e.message)}</span></div>`; }
@@ -424,10 +431,11 @@ function buildSessions(){
   SESSIONS=DATES_ROWS.map(d=>{
     const start=dayNumOfValue(d.Date); const a=byId[String(refId(d.Action))];
     if(start===null || !a) return null;
-    const modalite=d.Modalite ? labelFor(d.Modalite, MODALITEX_MAP) : '';
-    const plus=norm(modalite).includes('plusieurs');
-    const nb=plus ? Math.max(1, Math.round(parseNum(d.NbJours)||1)) : 1;
-    return { row:d, action:a, start, end:start+nb-1, nb, modalite, valid:boolValue(d.Validee), mode:String(d.Mode||'').trim(), lieu:d.Lieu?labelFor(d.Lieu, LIEU_MAP):'', commentaire:String(d.Commentaire||'').trim(), presents:parseNum(d.Presents) };
+    const modalite=d.Modalite ? noId(labelFor(d.Modalite, MODALITEX_MAP)) : '';
+    const nbJours=Math.max(1, Math.round(parseNum(d.NbJours)||1));
+    // Sans libellé lisible, on se fie à NbJours, saisi au-delà de 1 pour les seules sessions « Plusieurs journées ».
+    const nb=(!modalite || norm(modalite).includes('plusieurs')) ? nbJours : 1;
+    return { row:d, action:a, start, end:start+nb-1, nb, modalite, valid:boolValue(d.Validee), mode:String(d.Mode||'').trim(), lieu:d.Lieu?noId(labelFor(d.Lieu, LIEU_MAP)):'', commentaire:isPublic()?'':String(d.Commentaire||'').trim(), presents:isPublic()?null:parseNum(d.Presents) };
   }).filter(Boolean);
 }
 function fillSelect(id, values){ const sel=document.getElementById(id); const cur=sel.value; while(sel.options.length>1) sel.remove(1); [...new Set(values.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'fr',{numeric:true})).forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o); }); if([...sel.options].some(o=>o.value===cur)) sel.value=cur; }
@@ -565,8 +573,8 @@ let GVIEW=null;           // dernier modèle calculé (utilisé par l'impression
 function glw(){ return window.innerWidth<=820 ? 150 : 260; }
 function schoolYearOf(n){ const d=dateOf(n); return d.getUTCMonth()>=8 ? d.getUTCFullYear() : d.getUTCFullYear()-1; }
 function syBounds(sy){ return [Math.floor(Date.UTC(sy,8,1)/DAY_MS), Math.floor(Date.UTC(sy+1,8,1)/DAY_MS)-1]; }
-function getVolet(a){ return a.id_volet ? labelFor(a.id_volet, VOLET_MAP) : ''; }
-function getAxe(a){ return a.id_axe ? labelFor(a.id_axe, AXE_MAP) : ''; }
+function getVolet(a){ return a.id_volet ? noId(labelFor(a.id_volet, VOLET_MAP)) : ''; }
+function getAxe(a){ return a.id_axe ? noId(labelFor(a.id_axe, AXE_MAP)) : ''; }
 function statutActionLabel(a){ const v=a.Statut; return v ? labelFor(v, STATUT_ACTION_MAP) : ''; }
 function isExcludedAction(a){ const l=norm(statutActionLabel(a)); return l.includes('annul') || l.includes('fusionn') || l.includes('report'); }
 function statusKey(label){ const s=norm(label); if(s.includes('en cours')) return 'st-green'; if(s.includes('blocage')) return 'st-orange'; if(s.includes('arbitrage')) return 'st-red'; if(s.includes('report')) return 'st-purple'; if(s.includes('cloture')) return 'st-grey'; return ''; }
@@ -575,10 +583,12 @@ function lastStatusLabel(actionId){ const e=lastEntry(actionId); return e && e.S
 function isCopilRow(j){ return String(j&&j.Type_entree||'').trim()==='COPIL'; }
 function fmtD(n){ return n===null||n===undefined ? '—' : new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'}).format(dateOf(n)); }
 // Les Doyens et Référents IGESR ne voient ni statuts, ni échéances, ni responsables : seulement les COPIL (comme le calendrier des COPIL).
+// La vue Public n'a aucun jalon.
 function jalonsOf(a){
+  if(isPublic()) return [];
   const out=[]; const list=JOURNAL_BY_ACTION[String(a.id)]||[];
   list.filter(isCopilRow).forEach(j=>{ const d=dayNumOfValue(j.Date); if(d!==null) out.push({type:'copil', day:d, heure:j.Heure_copil||''}); });
-  if(!isReadOnlyViewer() && list[0]){ const d=dayNumOfValue(list[0].Echeance); if(d!==null) out.push({type:'ech', day:d}); }
+  if(hasSuivi() && list[0]){ const d=dayNumOfValue(list[0].Echeance); if(d!==null) out.push({type:'ech', day:d}); }
   return out;
 }
 function groupKeysOf(a){
@@ -610,7 +620,7 @@ function ganttModel(){
     const jal=jalonsOf(a);
     const sessIn=sess.filter(s=>s.start<=re && s.end>=rs), jalIn=jal.filter(j=>j.day>=rs && j.day<=re);
     const barIn = start!==null && start<=re && end>=rs;
-    if(barIn || sessIn.length || jalIn.length){ rows.push({a, start, end, bar:barIn, sess:sessIn, jal:jalIn, status:isReadOnlyViewer()?'':lastStatusLabel(a.id)}); nSess+=sessIn.length; }
+    if(barIn || sessIn.length || jalIn.length){ rows.push({a, start, end, bar:barIn, sess:sessIn, jal:jalIn, status:hasSuivi()?lastStatusLabel(a.id):''}); nSess+=sessIn.length; }
     else if(start===null && !sess.length && !jal.length) noDates.push(a);
   });
   const key=r=>r.start!==null?r.start:(r.sess[0]?r.sess[0].start:(r.jal[0]?r.jal[0].day:1e9));
@@ -644,12 +654,12 @@ function ganttHtml(model, px, lw){
   (px>=6?bot:top).forEach(s=>{ if(s.from>rs) lines+=`<div class="g-line${major.has(s.from)?' major':''}" style="left:${X(s.from)}px"></div>`; });
   if(px>=20) for(let n=rs;n<=re;n++){ const dow=(dateOf(n).getUTCDay()+6)%7; if(dow>=5) lines+=`<div class="g-wk" style="left:${X(n)}px;width:${px}px"></div>`; }
   const today=todayNum(); if(today>=rs && today<=re) lines+=`<div class="g-today" style="left:${X(today)+px/2-1}px"></div>`;
-  const full=!isReadOnlyViewer();
+  const full=hasSuivi(), openS=canOpenSession();
   const rowHtml=r=>{
     const a=r.a, st=statusKey(r.status);
     let t='';
     if(r.bar){ const s0=Math.max(r.start,rs), e0=Math.min(r.end,re); t+=`<div class="gbar ${st}${r.start<rs?' cl':''}${r.end>re?' cr':''}${full?' clickable':''}" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,4)}px" data-tip="a:${a.id}" ${full?`onclick="openAction(${a.id})"`:''}></div>`; }
-    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${full?' clickable':''}" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" ${full?`onclick="openSession(${s.row.id})"`:''}></div>`; });
+    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${openS?' clickable':''}" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" ${openS?`onclick="openSession(${s.row.id})"`:''}></div>`; });
     r.jal.forEach(j=>{ t+=`<div class="gmile ${j.type}" style="left:${X(j.day)+px/2-6}px" data-tip="j:${a.id}:${j.type}:${j.day}"></div>`; });
     const sub=[getCodeGaia(a), r.start!==null?`${fmtD(r.start)} → ${fmtD(r.end)}`:'sans dates'].filter(Boolean).join(' · ');
     return `<div class="g-row"><div class="g-label${full?' clickable':''}" ${full?`onclick="openAction(${a.id})"`:''} data-tip="a:${a.id}"><span class="gl-title">${esc(getTitre(a))}</span><span class="gl-sub">${esc(sub)}</span></div><div class="g-track">${t}</div></div>`;
@@ -664,20 +674,22 @@ function ganttHtml(model, px, lw){
   return `<div class="gantt" id="gantt" style="--lw:${lw}px;--w:${W}px"><div class="g-inner">${head}<div class="g-body"><div class="g-lines">${lines}</div>${body}</div></div></div>`;
 }
 function renderLegend(){
-  const lg=document.getElementById('legend');
-  if(VIEW!=='gantt'){ lg.innerHTML='<span><i class="lg valid"></i>Validée</span><span><i class="lg prov"></i>Prévisionnelle (non validée)</span><span>🏫 Présentiel</span><span>💻 Distanciel</span>'; return; }
+  const lg=document.getElementById('legend'), pub=isPublic();
+  if(VIEW!=='gantt'){ lg.innerHTML=(pub?'<span><i class="lg valid"></i>Session validée</span>':'<span><i class="lg valid"></i>Validée</span><span><i class="lg prov"></i>Prévisionnelle (non validée)</span>')+'<span>🏫 Présentiel</span><span>💻 Distanciel</span>'; return; }
   const sw=(bg,bd)=>`<i class="lg2" style="background:${bg};border-color:${bd}"></i>`;
-  lg.innerHTML = (isReadOnlyViewer() ? `<span>${sw('#e8edf5','#8a8070')}Période de l’action</span>` : `<span>Période de l’action, selon le dernier suivi :</span><span>${sw('#A8DDD8','#1a6b65')}En cours</span><span>${sw('#F9C59A','#8a4a10')}Blocage</span><span>${sw('#F5A0A8','#8a2030')}Arbitrage</span><span>${sw('#C8B4E0','#4e3370')}Report</span><span>${sw('#d6d6d6','#666')}Clôturé</span>`)
-    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel <i class="lg2" style="background:#fff;border-color:#1B3A6B;border-style:dashed"></i>prévisionnelle</span><span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>` + (isReadOnlyViewer()?'':`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`) + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
+  lg.innerHTML = (hasSuivi() ? `<span>Période de l’action, selon le dernier suivi :</span><span>${sw('#A8DDD8','#1a6b65')}En cours</span><span>${sw('#F9C59A','#8a4a10')}Blocage</span><span>${sw('#F5A0A8','#8a2030')}Arbitrage</span><span>${sw('#C8B4E0','#4e3370')}Report</span><span>${sw('#d6d6d6','#666')}Clôturé</span>` : `<span>${sw('#e8edf5','#8a8070')}Période de l’action</span>`)
+    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel${pub?'':' <i class="lg2" style="background:#fff;border-color:#1B3A6B;border-style:dashed"></i>prévisionnelle'}</span>` + (pub?'':`<span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>`) + (hasSuivi()?`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`:'') + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
 }
 function initGanttBar(){
-  const full=!isReadOnlyViewer();
   const gs=document.getElementById('g-group'), zs=document.getElementById('g-zoom');
+  const allowed=k=>(k!=='resp' || hasSuivi()) && (k!=='struct' || hasStructure());
   if(!gs.options.length){
-    Object.entries(GROUPS).forEach(([k,l])=>{ if(!full && (k==='resp'||k==='struct')) return; gs.add(new Option(l,k)); });
+    Object.entries(GROUPS).forEach(([k,l])=>{ if(allowed(k)) gs.add(new Option(l,k)); });
     Object.entries(ZOOMS).forEach(([k,z])=>zs.add(new Option(z.label,k)));
   }
-  if(!full && (GGROUP==='resp'||GGROUP==='struct')) GGROUP='volet';
+  if(!allowed(GGROUP)) GGROUP='volet';
+  if(isPublic()) GSHOWEXCL=false;
+  document.getElementById('g-showexcl').parentElement.style.display = isPublic() ? 'none' : '';
   gs.value=GGROUP; zs.value=GZOOM; document.getElementById('g-showexcl').checked=GSHOWEXCL;
 }
 function onGanttOption(){ GGROUP=document.getElementById('g-group').value; GSHOWEXCL=document.getElementById('g-showexcl').checked; try{ localStorage.setItem('pnf-gantt-groupe',GGROUP); }catch(e){} render(); }
@@ -707,21 +719,22 @@ function renderGantt(){
 }
 // ---- Infobulles ----
 function tipHtml(spec){
-  const [kind,...p]=spec.split(':'); const full=!isReadOnlyViewer();
+  const [kind,...p]=spec.split(':'); const full=hasSuivi();
   if(kind==='a'){
     const a=ALL_ACTIONS.find(x=>String(x.id)===p[0]); if(!a) return '';
     const s=dayNumOfValue(a.date_debut), e=dayNumOfValue(a.date_fin); const last=lastEntry(a.id);
     let h=`<b>${esc(getTitre(a))}</b>${getCodeGaia(a)?esc(getCodeGaia(a))+' · ':''}${s!==null?`${fmtD(s)} → ${fmtD(Math.max(s,e))}`:'sans dates'}`;
+    if(hasStructure()){ const st=getStructures(a).join(', '); if(st) h+=`<br><i>Structure</i> ${esc(st)}`; }
     if(full){
-      const st=getStructures(a).join(', '), rp=getResponsablesAction(a).join(', ');
-      if(st) h+=`<br><i>Structure</i> ${esc(st)}`; if(rp) h+=`<br><i>Suivi</i> ${esc(rp)}`;
+      const rp=getResponsablesAction(a).join(', ');
+      if(rp) h+=`<br><i>Suivi</i> ${esc(rp)}`;
       if(last){ if(last.Statut_suivi) h+=`<br><i>Dernier statut</i> ${esc(labelFor(last.Statut_suivi,STATUS_MAP))}`; if(last.Prochaine_etape) h+=`<br><i>Prochaine étape</i> ${esc(String(last.Prochaine_etape).slice(0,220))}`; }
     }
     return h;
   }
   if(kind==='s'){
     const s=SESSIONS.find(x=>String(x.row.id)===p[0]); if(!s) return '';
-    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:'', s.valid?'validée':'prévisionnelle'].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
+    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:'', isPublic()?'':s.valid?'validée':'prévisionnelle'].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
   }
   if(kind==='j'){
     const a=ALL_ACTIONS.find(x=>String(x.id)===p[0]); if(!a) return '';
@@ -735,7 +748,7 @@ document.addEventListener('mousemove', e=>{ const tip=document.getElementById('t
 document.addEventListener('scroll', ()=>document.getElementById('tip').classList.add('hidden'), true);
 // ---- Fiche d'une action (Chefferie, Responsables de suivi, Owner) ----
 function openAction(id){
-  if(isReadOnlyViewer()) return;
+  if(!hasSuivi()) return;
   const a=ALL_ACTIONS.find(x=>String(x.id)===String(id)); if(!a) return;
   document.getElementById('modal-band').className='modal-band';
   document.getElementById('modal-title').textContent=getTitre(a);
@@ -785,23 +798,24 @@ function printGantt(){
 // ---- Export CSV (ouvrable dans Excel) : une ligne par action, session ou jalon, selon les filtres ----
 function csvCell(v){ let t=String(v??'').replace(/\r?\n/g,' '); if(/^[=+\-@\t\r]/.test(t)) t="'"+t; return /[;"\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; }
 function exportGanttCsv(){
-  if(!GVIEW) return; const full=!isReadOnlyViewer(); const iso=n=>n===null||n===undefined?'':isoOf(n);
-  const head=['type','code_gaia','titre','annee','volet','axe', ...(full?['structure','responsables_suivi','dernier_statut_suivi']:[]), 'debut','fin','mode','modalite','lieu','etat_session','presents','commentaire'];
+  if(!GVIEW) return; const suivi=hasSuivi(), struct=hasStructure(), pub=isPublic(); const iso=n=>n===null||n===undefined?'':isoOf(n);
+  const head=['type','code_gaia','titre','annee','volet','axe', ...(struct?['structure']:[]), ...(suivi?['responsables_suivi','dernier_statut_suivi']:[]), 'debut','fin','mode','modalite','lieu', ...(pub?[]:['etat_session','presents','commentaire'])];
+  const baseOf=a=>[getCodeGaia(a),getTitre(a),getAnnee(a),getVolet(a),getAxe(a), ...(struct?[getStructures(a).join(', ')]:[]), ...(suivi?[getResponsablesAction(a).join(', '),lastStatusLabel(a.id)]:[])];
+  const line=(type,a,cells)=>{ const r=[type,...baseOf(a),...cells]; while(r.length<head.length) r.push(''); return r; };
   const rows=[]; const seen=new Set();
   GVIEW.groups.forEach(g=>g.rows.forEach(r=>{ if(seen.has(r.a.id)) return; seen.add(r.a.id); const a=r.a;
-    const base=[getCodeGaia(a),getTitre(a),getAnnee(a),getVolet(a),getAxe(a), ...(full?[getStructures(a).join(', '),getResponsablesAction(a).join(', '),lastStatusLabel(a.id)]:[])];
-    rows.push(['action',...base, iso(dayNumOfValue(a.date_debut)), iso(dayNumOfValue(a.date_fin)),'','','','','','']);
-    SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort((x,y)=>x.start-y.start).forEach(s=>rows.push(['session',...base, iso(s.start), iso(s.end), s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:'', s.valid?'validée':'prévisionnelle', s.presents??'', full?s.commentaire:'']));
-    jalonsOf(a).sort((x,y)=>x.day-y.day).forEach(j=>rows.push([j.type==='copil'?'COPIL':'échéance',...base, iso(j.day), iso(j.day),'','','','','','']));
+    rows.push(line('action',a,[iso(dayNumOfValue(a.date_debut)), iso(dayNumOfValue(a.date_fin))]));
+    SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort((x,y)=>x.start-y.start).forEach(s=>rows.push(line('session',a,[iso(s.start), iso(s.end), s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:'', ...(pub?[]:[s.valid?'validée':'prévisionnelle', s.presents??'', suivi?s.commentaire:''])])));
+    jalonsOf(a).sort((x,y)=>x.day-y.day).forEach(j=>rows.push(line(j.type==='copil'?'COPIL':'échéance',a,[iso(j.day), iso(j.day)])));
   }));
-  GVIEW.noDates.forEach(a=>rows.push(['action sans dates',getCodeGaia(a),getTitre(a),getAnnee(a),getVolet(a),getAxe(a), ...(full?[getStructures(a).join(', '),getResponsablesAction(a).join(', '),lastStatusLabel(a.id)]:[]),'','','','','','','','']));
-  const csv='﻿'+[head,...rows].map(r=>r.map(csvCell).join(';')).join('\n');
+  GVIEW.noDates.forEach(a=>rows.push(line('action sans dates',a,[])));
+  const csv='\ufeff'+[head,...rows].map(r=>r.map(csvCell).join(';')).join('\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'})); const el=document.createElement('a'); el.href=url; el.download=`gantt_pnf_${GVIEW.sy}-${GVIEW.sy+1}_${new Date().toISOString().slice(0,10)}.csv`; document.body.appendChild(el); el.click(); el.remove(); URL.revokeObjectURL(url);
 }
 
 // ---- Modale de détail (lecture seule) ----
 function openSession(id){
-  if(isReadOnlyViewer()) return;
+  if(!canOpenSession()) return;
   const s=SESSIONS.find(x=>String(x.row.id)===String(id)); if(!s) return;
   const a=s.action;
   document.getElementById('modal-band').className='modal-band'+(s.valid?'':' prov');
@@ -817,13 +831,13 @@ function openSession(id){
       <div><span class="k">Mode</span><span class="v">${modeTag}</span></div>
       ${s.modalite?`<div><span class="k">Modalité (durée)</span><span class="v">${esc(s.modalite)}</span></div>`:''}
       ${s.mode==='Présentiel'&&s.lieu?`<div><span class="k">Lieu</span><span class="v">${esc(s.lieu)}</span></div>`:''}
-      <div><span class="k">Statut</span><span class="v"><span class="tag ${s.valid?'tag-valid':'tag-prov'}">${s.valid?'Validée':'Prévisionnelle (non validée)'}</span></span></div>
+      ${isPublic()?'':`<div><span class="k">Statut</span><span class="v"><span class="tag ${s.valid?'tag-valid':'tag-prov'}">${s.valid?'Validée':'Prévisionnelle (non validée)'}</span></span></div>`}
       ${s.presents!==null?`<div><span class="k">Présents</span><span class="v">${esc(new Intl.NumberFormat('fr-FR').format(s.presents))}</span></div>`:''}
     </div></div></div>
-    <div><div class="section-title">Commentaire</div><div class="box message${s.commentaire?'':' none'}">${s.commentaire?esc(s.commentaire):'Aucun commentaire pour cette date.'}</div></div>
+    ${isPublic()?'':`<div><div class="section-title">Commentaire</div><div class="box message${s.commentaire?'':' none'}">${s.commentaire?esc(s.commentaire):'Aucun commentaire pour cette date.'}</div></div>`}
     <div><div class="section-title">Action de formation</div><div class="box"><div class="kv">
       <div><span class="k">Structure</span><span class="v">${esc(structs||'—')}</span></div>
-      <div><span class="k">Responsable(s) du suivi</span><span class="v">${esc(resp||'—')}</span></div>
+      ${isPublic()?'':`<div><span class="k">Responsable(s) du suivi</span><span class="v">${esc(resp||'—')}</span></div>`}
     </div></div></div>`;
   document.getElementById('overlay').classList.remove('hidden');
 }
