@@ -11,6 +11,7 @@
 <!-- Version v5 : Public, Doyens et Référents IGESR ouvrent, au clic sur une session ou une action, la même fiche que celle du catalogue des actions, avec les dates des sessions -->
 <!-- Version v6 : case à cocher « Journées IG » dans les filtres (vues Semaine, Mois et Gantt, tous les profils) -->
 <!-- Version v8 : la vue Public montre aussi les sessions prévisionnelles (pointillés, filtre et mention comme pour les autres profils) -->
+<!-- Version v9 : cadre « Objectif » dans les fenêtres de détail (session et action) des responsables de suivi et de la chefferie, comme dans la fiche des autres profils -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -332,7 +333,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v8 vues semaine / mois / Gantt, dates prévisionnelles en vue Public, chargé');
+console.info('[widget-calendrier-sessions] v9 vues semaine / mois / Gantt, objectif dans les fenêtres de détail, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
@@ -852,6 +853,11 @@ function openCatalogue(a, sessionId){
 }
 
 // ---- Fiche d'une action (Chefferie, Responsables de suivi, Owner) ; les autres profils ont la fiche « catalogue » ----
+// Cadre « Objectif » des fenêtres de détail (la fiche « catalogue » a sa propre rubrique)
+function objectifBox(a){
+  const t=String(a.objectif||'').trim();
+  return t?`<div><div class="section-title">Objectif</div><div class="box message" style="white-space:pre-wrap">${esc(t)}</div></div>`:'';
+}
 function openAction(id){
   const a=ALL_ACTIONS.find(x=>String(x.id)===String(id)); if(!a) return;
   if(!hasSuivi()){ openCatalogue(a); return; }
@@ -865,6 +871,7 @@ function openAction(id){
   const cop=(JOURNAL_BY_ACTION[String(a.id)]||[]).filter(isCopilRow).map(j=>dayNumOfValue(j.Date)).filter(n=>n!==null).sort((x,y)=>x-y);
   const sl=sess.map(s=>`<li>${esc(s.nb>1?`${fmtD(s.start)} → ${fmtD(s.end)}`:fmtD(s.start))} · ${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:''].filter(Boolean).join(' · '))} · <span class="tag ${s.valid?'tag-valid':'tag-prov'}">${s.valid?'validée':'prévisionnelle'}</span>${s.commentaire?`<br><small>${esc(s.commentaire)}</small>`:''}</li>`).join('');
   document.getElementById('modal-body').innerHTML=`
+    ${objectifBox(a)}
     <div><div class="section-title">Action</div><div class="box"><div class="kv">
       <div><span class="k">Période</span><span class="v">${s0!==null?esc(`${fmtD(s0)} → ${fmtD(Math.max(s0,e0))}`):'Non renseignée'}</span></div>
       <div><span class="k">Dernier statut de suivi</span><span class="v">${esc(st||'—')}</span></div>
@@ -933,6 +940,7 @@ function openSession(id){
   const dateTxt = s.nb>1 ? `du ${esc(fmtFull(s.start))} au ${esc(fmtFull(s.end))} (${s.nb} jours)` : esc(fmtFull(s.start));
   const structs=getStructures(a).join(', '), resp=getResponsablesAction(a).join(', ');
   document.getElementById('modal-body').innerHTML=`
+    ${objectifBox(a)}
     <div><div class="section-title">Session</div><div class="box"><div class="kv">
       <div><span class="k">${s.nb>1?'Dates (premier jour : début)':'Date'}</span><span class="v">${dateTxt}</span></div>
       <div><span class="k">Mode</span><span class="v">${modeTag}</span></div>
