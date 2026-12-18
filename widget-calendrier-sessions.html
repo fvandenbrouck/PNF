@@ -10,7 +10,6 @@
 <!-- Version v4 : vue Public pour toute personne ayant accès au document (sessions validées seulement ; actions annulées, fusionnées ou reportées écartées ; ni responsables, ni COPIL, ni statuts, ni commentaires, ni présents) ; sessions sur plusieurs jours étalées même quand ModaliteX n’est pas lisible -->
 <!-- Version v5 : Public, Doyens et Référents IGESR ouvrent, au clic sur une session ou une action, la même fiche que celle du catalogue des actions, avec les dates des sessions -->
 <!-- Version v6 : case à cocher « Journées IG » dans les filtres (vues Semaine, Mois et Gantt, tous les profils) -->
-<!-- Version v7 : même fond pour les sessions validées ou non (une validation peut avoir été oubliée) : plus de pointillés, de mention « prévisionnelle » ni de légende de validation ; la couleur ne distingue que le présentiel et le distanciel -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -69,8 +68,8 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .legend { display:flex; flex-wrap:wrap; gap:12px; padding:8px 16px 0; font-size:10.5px; color:var(--ink2); }
 .legend span { display:inline-flex; align-items:center; gap:5px; }
 .lg { width:14px; height:10px; border-radius:3px; display:inline-block; }
-.lg.presentiel { background:var(--green-bg); border:1.5px solid var(--green); }
-.lg.distanciel { background:var(--purple-bg); border:1.5px solid var(--purple); }
+.lg.valid { background:var(--green-bg); border:1.5px solid var(--green); }
+.lg.prov { background:#fff; border:1.5px dashed var(--ink3); }
 
 .cal-wrap { padding:12px 16px 24px; }
 .week { background:var(--white); border:1.5px solid var(--border); border-radius:12px; overflow:hidden; }
@@ -91,7 +90,8 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .week-events { position:relative; padding:8px 4px; gap:6px 0; align-content:start; grid-auto-flow:row dense; }
 .ev { margin:0 3px; padding:7px 9px; border-radius:8px; border:1.5px solid var(--green); background:var(--green-bg); cursor:pointer; display:flex; flex-direction:column; gap:3px; min-width:0; transition:.12s; }
 .ev:hover { box-shadow:0 5px 14px rgba(27,58,107,.16); transform:translateY(-1px); }
-.ev.mode-distanciel { background:var(--purple-bg); border-color:var(--purple); }
+.ev.prov { background:#fff; border:1.5px dashed var(--ink3); }
+.ev.mode-distanciel.valid { background:var(--purple-bg); border-color:var(--purple); }
 .ev.cont-left { border-top-left-radius:0; border-bottom-left-radius:0; margin-left:0; }
 .ev.cont-right { border-top-right-radius:0; border-bottom-right-radius:0; margin-right:0; }
 .ev-top { display:flex; gap:5px; align-items:flex-start; min-width:0; }
@@ -110,6 +110,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .modal { background:var(--white); border-radius:15px; width:100%; max-width:640px; max-height:96vh; display:flex; flex-direction:column; box-shadow:0 24px 64px rgba(27,58,107,.25); }
 .modal-head { padding:20px 24px 16px; border-bottom:1px solid var(--border); display:flex; gap:14px; align-items:flex-start; }
 .modal-band { width:5px; min-height:52px; border-radius:3px; background:var(--green); flex-shrink:0; }
+.modal-band.prov { background:var(--ink3); }
 .modal-head-text { flex:1; }
 .modal-head h2 { font-family:'Fraunces',serif; font-size:20px; line-height:1.3; font-weight:600; }
 .modal-meta { font-family:'DM Mono',monospace; font-size:10px; color:var(--ink3); margin-top:7px; letter-spacing:.04em; }
@@ -216,6 +217,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .gsess.clickable { cursor:pointer; }
 .gsess.mode-presentiel { background:var(--green); border-color:var(--green); }
 .gsess.mode-distanciel { background:var(--purple); border-color:var(--purple); }
+.gsess.prov { background:#fff; border-style:dashed; }
 .gmile { position:absolute; top:4px; width:13px; height:13px; transform:rotate(45deg) scale(.8); z-index:3; border:2px solid #fff; box-shadow:0 0 0 1px var(--navy); background:var(--navy); }
 .gmile.ech { background:#8a2030; box-shadow:0 0 0 1px #8a2030; border-radius:50%; transform:scale(.8); }
 .g-nodates { padding:12px 16px 16px; font-size:11.5px; color:var(--ink2); line-height:1.6; }
@@ -305,8 +307,10 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
   <button class="btn" onclick="exportGanttCsv()" title="Tableau des actions, sessions et jalons (ouvrable dans Excel)">⬇ Export CSV</button>
 </div>
 <div class="legend" id="legend">
-  <span><i class="lg presentiel"></i>🏫 Présentiel</span>
-  <span><i class="lg distanciel"></i>💻 Distanciel</span>
+  <span><i class="lg valid"></i>Validée</span>
+  <span><i class="lg prov"></i>Prévisionnelle (non validée)</span>
+  <span>🏫 Présentiel</span>
+  <span>💻 Distanciel</span>
 </div>
 <div class="cal-wrap" id="cal-wrap"></div>
 <div class="tip hidden" id="tip"></div>
@@ -327,7 +331,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v7 vues semaine / mois / Gantt, fond uniforme, chargé');
+console.info('[widget-calendrier-sessions] v6 vues semaine / mois / Gantt, filtre Journées IG, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
@@ -525,11 +529,11 @@ function setView(v){
 function evHtml(s, o){
   const cs=o.cs, ce=o.ce, left=o.left, right=o.right;
   const ico=s.mode==='Présentiel'?'🏫':s.mode==='Distanciel'?'💻':'📅';
-  const sub=[getCodeGaia(s.action), s.modalite, s.nb>1?`${s.nb} j.`:''].filter(Boolean).join(' · ');
+  const sub=[getCodeGaia(s.action), s.modalite, s.nb>1?`${s.nb} j.`:'', s.valid?'':'prévisionnelle'].filter(Boolean).join(' · ');
   const dateTxt = s.nb>1 ? `${fmtFull(s.start)} → ${fmtFull(s.end)}` : fmtFull(s.start);
   const place = o.style ? ` style="${o.style}"` : '';
-  const tip = `${getTitre(s.action)} — ${dateTxt}`;
-  return `<div class="ev mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${left?' cont-left':''}${right?' cont-right':''}"${place} onclick="openSession(${s.row.id})" title="${esc(tip)}">
+  const tip = `${getTitre(s.action)} — ${dateTxt}${s.valid?'':' (prévisionnelle)'}`;
+  return `<div class="ev ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${left?' cont-left':''}${right?' cont-right':''}"${place} onclick="openSession(${s.row.id})" title="${esc(tip)}">
       <span class="ev-date">${esc(dateTxt)}</span>
       <span class="ev-top"><span class="ev-ico">${left?'◀ ':''}${ico}</span><span class="ev-title">${esc(getTitre(s.action))}</span>${right?'<span class="ev-ico">▶</span>':''}</span>
       <span class="ev-sub">${esc(sub)}</span>
@@ -704,7 +708,7 @@ function ganttHtml(model, px, lw){
     const a=r.a, st=statusKey(r.status);
     let t='';
     if(r.bar){ const s0=Math.max(r.start,rs), e0=Math.min(r.end,re); t+=`<div class="gbar ${st}${r.start<rs?' cl':''}${r.end>re?' cr':''} clickable" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,4)}px" data-tip="a:${a.id}" onclick="openAction(${a.id})"></div>`; }
-    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'} clickable" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" onclick="openSession(${s.row.id})"></div>`; });
+    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'} clickable" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" onclick="openSession(${s.row.id})"></div>`; });
     r.jal.forEach(j=>{ t+=`<div class="gmile ${j.type}" style="left:${X(j.day)+px/2-6}px" data-tip="j:${a.id}:${j.type}:${j.day}"></div>`; });
     const sub=[getCodeGaia(a), r.start!==null?`${fmtD(r.start)} → ${fmtD(r.end)}`:'sans dates'].filter(Boolean).join(' · ');
     return `<div class="g-row"><div class="g-label clickable" onclick="openAction(${a.id})" data-tip="a:${a.id}"><span class="gl-title">${esc(getTitre(a))}</span><span class="gl-sub">${esc(sub)}</span></div><div class="g-track">${t}</div></div>`;
@@ -720,10 +724,10 @@ function ganttHtml(model, px, lw){
 }
 function renderLegend(){
   const lg=document.getElementById('legend'), pub=isPublic();
-  if(VIEW!=='gantt'){ lg.innerHTML='<span><i class="lg presentiel"></i>🏫 Présentiel</span><span><i class="lg distanciel"></i>💻 Distanciel</span>'; return; }
+  if(VIEW!=='gantt'){ lg.innerHTML=(pub?'<span><i class="lg valid"></i>Session validée</span>':'<span><i class="lg valid"></i>Validée</span><span><i class="lg prov"></i>Prévisionnelle (non validée)</span>')+'<span>🏫 Présentiel</span><span>💻 Distanciel</span>'; return; }
   const sw=(bg,bd)=>`<i class="lg2" style="background:${bg};border-color:${bd}"></i>`;
   lg.innerHTML = (hasSuivi() ? `<span>Période de l’action, selon le dernier suivi :</span><span>${sw('#A8DDD8','#1a6b65')}En cours</span><span>${sw('#F9C59A','#8a4a10')}Blocage</span><span>${sw('#F5A0A8','#8a2030')}Arbitrage</span><span>${sw('#C8B4E0','#4e3370')}Report</span><span>${sw('#d6d6d6','#666')}Clôturé</span>` : `<span>${sw('#e8edf5','#8a8070')}Période de l’action</span>`)
-    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel</span>` + (pub?'':`<span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>`) + (hasSuivi()?`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`:'') + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
+    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel${pub?'':' <i class="lg2" style="background:#fff;border-color:#1B3A6B;border-style:dashed"></i>prévisionnelle'}</span>` + (pub?'':`<span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>`) + (hasSuivi()?`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`:'') + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
 }
 function initGanttBar(){
   const gs=document.getElementById('g-group'), zs=document.getElementById('g-zoom');
@@ -779,7 +783,7 @@ function tipHtml(spec){
   }
   if(kind==='s'){
     const s=SESSIONS.find(x=>String(x.row.id)===p[0]); if(!s) return '';
-    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:''].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
+    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:'', isPublic()?'':s.valid?'validée':'prévisionnelle'].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
   }
   if(kind==='j'){
     const a=ALL_ACTIONS.find(x=>String(x.id)===p[0]); if(!a) return '';
@@ -811,14 +815,14 @@ function openCatalogue(a, sessionId){
   const principale=a.id_structure_principale ? one(a.id_structure_principale, STRUCT_MAP) : '';
   const liste=principale && structs.includes(principale) ? [principale, ...structs.filter(x=>x!==principale)] : structs;
   const sessions=SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort(sortSessions);
-  const lieux=[...new Set(sessions.map(s=>s.mode==='Distanciel'?'À distance':s.lieu).filter(Boolean))];
+  const lieux=[...new Set(sessions.filter(s=>s.valid).map(s=>s.mode==='Distanciel'?'À distance':s.lieu).filter(Boolean))];
   const artic=['Magistère','Mentor'].includes(String(a.articulation_parcours||'').trim()) ? [String(a.articulation_parcours).trim()] : [];
   const objectif=String(a.objectif||'').trim(), statut=noId(statutActionLabel(a)), modalite=one(a.id_modalite, MODALITE_MAP), actionAxe=one(a.id_action_axe, ACTION_AXE_MAP);
 
   const section=(label,html)=>html?`<div class="detail-section"><label>${esc(label)}</label>${html}</div>`:'';
   const tags=(items,cls)=>items.length?`<div class="detail-tags">${items.map(x=>`<span class="tag ${cls}">${esc(x)}</span>`).join('')}</div>`:'';
   const one1=(x,cls)=>x?tags([x],cls):'';
-  const sesHtml=sessions.length?`<ul class="ses-list">${sessions.map(s=>`<li class="${s.row.id===sessionId?'current':''}">${s.mode==='Présentiel'?'🏫':s.mode==='Distanciel'?'💻':'📅'} <strong>${esc(s.nb>1?`${fmtD(s.start)} → ${fmtD(s.end)}`:fmtD(s.start))}</strong> ${esc([s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:''].filter(Boolean).join(' · '))}</li>`).join('')}</ul>`:'';
+  const sesHtml=sessions.length?`<ul class="ses-list">${sessions.map(s=>`<li class="${s.row.id===sessionId?'current':''}">${s.mode==='Présentiel'?'🏫':s.mode==='Distanciel'?'💻':'📅'} <strong>${esc(s.nb>1?`${fmtD(s.start)} → ${fmtD(s.end)}`:fmtD(s.start))}</strong> ${esc([s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:''].filter(Boolean).join(' · '))}${s.valid?'':' <span class="tag tag-prov">prévisionnelle</span>'}</li>`).join('')}</ul>`:'';
 
   document.getElementById('modal').classList.add('cat');
   document.getElementById('modal-band').className='modal-band'+(axeNum(axe)?' band-'+axeNum(axe):'');
@@ -921,7 +925,7 @@ function openSession(id){
   const a=s.action;
   if(!hasSuivi()){ openCatalogue(a, s.row.id); return; }
   document.getElementById('modal').classList.remove('cat');
-  document.getElementById('modal-band').className='modal-band';
+  document.getElementById('modal-band').className='modal-band'+(s.valid?'':' prov');
   document.getElementById('modal-title').textContent=getTitre(a);
   const annee=getAnnee(a), code=getCodeGaia(a);
   document.getElementById('modal-meta').innerHTML=[annee?`<span class="tag tag-year">${esc(annee)}</span>`:'', code?`<span class="tag tag-code">${esc(code)}</span>`:''].join(' ');
