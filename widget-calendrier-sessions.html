@@ -8,6 +8,7 @@
 <!-- Version v2 : bascule Semaine / Mois (vue mensuelle : sessions étalées sur leurs jours, 3 lignes par semaine puis « +N », clic sur un jour ou « +N » pour ouvrir la semaine ; liste chronologique sur téléphone) ; la vue choisie est mémorisée -->
 <!-- Version v3 : troisième vue « Gantt » (année scolaire, zoom jours / semaines / mois / trimestres) : une ligne par action avec sa barre (date de début à date de fin, colorée selon le dernier statut de suivi), ses sessions (Dates_sessions) et ses jalons (COPIL, échéance) ; regroupement au choix (volet, axe, responsable de suivi, structure) ; actions annulées, fusionnées ou reportées masquées par défaut ; actions sans dates listées à part ; infobulles ; impression / PDF et export CSV -->
 <!-- Version v4 : vue Public pour toute personne ayant accès au document (sessions validées seulement ; actions annulées, fusionnées ou reportées écartées ; ni responsables, ni COPIL, ni statuts, ni commentaires, ni présents) ; sessions sur plusieurs jours étalées même quand ModaliteX n’est pas lisible -->
+<!-- Version v5 : Public, Doyens et Référents IGESR ouvrent, au clic sur une session ou une action, la même fiche que celle du catalogue des actions, avec les dates des sessions -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -85,8 +86,6 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .week-events { position:relative; padding:8px 4px; gap:6px 0; align-content:start; grid-auto-flow:row dense; }
 .ev { margin:0 3px; padding:7px 9px; border-radius:8px; border:1.5px solid var(--green); background:var(--green-bg); cursor:pointer; display:flex; flex-direction:column; gap:3px; min-width:0; transition:.12s; }
 .ev:hover { box-shadow:0 5px 14px rgba(27,58,107,.16); transform:translateY(-1px); }
-.ev.locked { cursor:default; }
-.ev.locked:hover { box-shadow:none; transform:none; }
 .ev.prov { background:#fff; border:1.5px dashed var(--ink3); }
 .ev.mode-distanciel.valid { background:var(--purple-bg); border-color:var(--purple); }
 .ev.cont-left { border-top-left-radius:0; border-bottom-left-radius:0; margin-left:0; }
@@ -133,6 +132,41 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 #loader.hidden { display:none; }
 .spinner { width:28px; height:28px; border:3px solid var(--border); border-top-color:var(--navy); border-radius:50%; animation:spin .7s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
+
+/* Fiche « catalogue » (Public, Doyens, Référents IGESR) : reprise de widget-cartes-public.html */
+.modal-band.band-1 { background:var(--strawberry); } .modal-band.band-2 { background:var(--turquoise); }
+.modal-band.band-3 { background:var(--peach); } .modal-band.band-4 { background:var(--lilas); }
+.modal-band.band-5 { background:#C8B4E0; } .modal-band.band-6 { background:#A8C8E8; }
+.modal-band.band-7 { background:#A8E0B4; } .modal-band.band-8 { background:#E0C8A8; }
+.modal.cat { max-width:760px; }
+.cat .modal-meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.cat .modal-body { gap:14px; }
+.detail-section { display:flex; flex-direction:column; gap:6px; }
+.detail-section label { font-family:'DM Mono',monospace; font-size:9px; font-weight:500; color:var(--ink3); text-transform:uppercase; letter-spacing:.08em; }
+.detail-text { color:var(--ink2); font-size:12px; line-height:1.65; white-space:pre-wrap; }
+.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.detail-tags { display:flex; flex-wrap:wrap; gap:4px; }
+.cat .tag { font-size:9px; font-weight:500; padding:2px 7px; border-radius:3px; }
+.cat .tag-axe { background:rgba(27,58,107,.08); color:var(--navy); }
+.cat .tag-struct { background:rgba(168,221,216,.3); color:#1a6b65; }
+.cat .tag-struct.assoc { background:transparent; border:1px dashed rgba(26,107,101,.55); }
+.cat .tag-periode { background:rgba(27,58,107,.10); color:var(--navy); font-weight:700; font-family:'DM Mono',monospace; }
+.cat .tag-public { background:rgba(245,160,168,.18); color:#7a2735; }
+.cat .tag-modal { background:rgba(245,160,168,.2); color:#8a2030; }
+.cat .tag-format { background:rgba(168,221,216,.35); color:#1a6b65; }
+.cat .tag-artic { background:rgba(232,232,245,.9); color:var(--navy); }
+.cat .tag-days { background:rgba(27,58,107,.06); color:var(--ink2); }
+.chip-volet, .chip-ig { font-family:'DM Mono',monospace; font-size:8.5px; font-weight:500; padding:2px 7px; border-radius:3px; text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; color:var(--navy); background:var(--navy-l); }
+.chip-volet-1 { color:#4e3370; background:rgba(200,180,224,.45); }
+.chip-volet-21 { color:#8a4a10; background:rgba(249,197,154,.45); }
+.chip-volet-22 { color:#1B3A6B; background:rgba(249,197,154,.45); }
+.chip-volet-23 { color:#4a4a4a; background:rgba(249,197,154,.45); }
+.chip-ig { font-weight:700; color:#8a2030; background:rgba(245,160,168,.32); }
+.ses-list { list-style:none; display:grid; gap:4px; }
+.ses-list li { font-size:12px; color:var(--ink2); line-height:1.5; padding:5px 9px; border:1px solid var(--border); border-radius:7px; }
+.ses-list li.current { border-color:var(--navy); background:var(--navy-l); }
+.ses-list li strong { font-family:'DM Mono',monospace; font-size:11px; color:var(--navy); }
+@media (max-width:760px) { .detail-grid { grid-template-columns:1fr; } }
 
 /* Vue Gantt */
 .ganttbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:10px 16px 0; font-size:11px; color:var(--ink2); }
@@ -278,7 +312,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 <div id="loader"><div class="spinner"></div><p>Chargement du calendrier…</p></div>
 
 <div class="overlay hidden" id="overlay" onclick="closeModal(event)">
-  <div class="modal">
+  <div class="modal" id="modal">
     <div class="modal-head">
       <div class="modal-band" id="modal-band"></div>
       <div class="modal-head-text">
@@ -292,12 +326,13 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v4 vues semaine / mois / Gantt, vue Public, chargé');
+console.info('[widget-calendrier-sessions] v5 vues semaine / mois / Gantt, fiche catalogue, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
 let VOLET_MAP = {}, AXE_MAP = {}, STATUS_MAP = {}, STATUT_ACTION_MAP = {};
 let CONTACT_MAP = {}, LIEU_MAP = {}, MODALITEX_MAP = {}, STRUCT_MAP = {}, ANNEE_MAP = {};
+let DEGRE_MAP = {}, PUBLIC_MAP = {}, FORMAT_MAP = {}, MODALITE_MAP = {}, ACTION_AXE_MAP = {};
 let CURRENT_CLASS = null, ANCHOR = null, VIEW = 'week', LOADED = false;
 const MAX_LANES = 3;
 const DAY_MS = 86400000;
@@ -369,8 +404,9 @@ function isoWeek(n){ const d=dateOf(n); const t=new Date(Date.UTC(d.getUTCFullYe
 
 // ---- Accès ----
 // Complet : Owner, Chefferie, Responsable_suivi.
-// Lecture seule : Referent_IGESR et Doyen voient le calendrier mais ne peuvent pas ouvrir le détail d'une session (comme le calendrier des COPIL).
-// Public : toute autre personne ayant accès au document : sessions validées, sans suivi. Ces filtres sont de l'affichage ;
+// Lecture seule : Referent_IGESR et Doyen voient le calendrier sans le suivi.
+// Public : toute autre personne ayant accès au document : sessions validées, sans suivi. Ces trois profils ouvrent la fiche du catalogue.
+// Ces filtres sont de l'affichage ;
 // ce qui est réellement lisible dépend des règles d'accès du document.
 async function resolveAccess(){
   try {
@@ -384,7 +420,6 @@ function isReadOnlyViewer(){ return CURRENT_CLASS === 'Referent_IGESR' || CURREN
 function isPublic(){ return CURRENT_CLASS === 'Public'; }
 function hasSuivi(){ return !isReadOnlyViewer() && !isPublic(); }        // statuts, échéances, responsables, commentaires, fiche action
 function hasStructure(){ return !isReadOnlyViewer(); }
-function canOpenSession(){ return !isReadOnlyViewer(); }
 async function fetchSafe(name){ try { return await grist.docApi.fetchTable(name); } catch(e) { console.warn('[calendrier-sessions] table inaccessible :', name, e); return {id:[]}; } }
 
 async function loadData(){
@@ -396,6 +431,11 @@ async function loadData(){
     const [actions, contacts, lieux, modalitex, structs, annees, dates, journal, statuts, statutAction, volets, axes] = await Promise.all([
       fetchSafe('Actions_formation'), isPublic()?skip():fetchSafe('Contacts'), fetchSafe('Lieux'), fetchSafe('ModaliteX'), fetchSafe('Structures'), fetchSafe('Annees'), fetchSafe('Dates_sessions'), isPublic()?skip():fetchSafe('Journal_Actions'), isPublic()?skip():fetchSafe('Statuts_suivi'), fetchSafe('Statut'), fetchSafe('Volets'), fetchSafe('Axes')
     ]);
+    // Libellés propres à la fiche « catalogue »
+    const [degres, publics, formats, modalites, actionsAxes] = await Promise.all(['Degres','Publics','Formats','Modalites','Actions_axes'].map(n=>hasSuivi()?skip():fetchSafe(n)));
+    const mapOf=(t,keys)=>Object.fromEntries(toRows(t).map(r=>[String(r.id),firstText(r,keys)]).filter(([,v])=>v));
+    DEGRE_MAP=mapOf(degres,['nom_deg','libelle']); PUBLIC_MAP=mapOf(publics,['libelle','Libelle','nom']); FORMAT_MAP=mapOf(formats,['libelle']);
+    MODALITE_MAP=mapOf(modalites,['libelle','modalite']); ACTION_AXE_MAP=mapOf(actionsAxes,['libelle','Libelle','intitule']);
     ALL_ACTIONS=toRows(actions); DATES_ROWS=toRows(dates);
     CONTACT_MAP=Object.fromEntries(toRows(contacts).map(r=>[String(r.id),contactLabel(r)]).filter(([,v])=>v));
     LIEU_MAP=Object.fromEntries(toRows(lieux).map(r=>[String(r.id),lieuLabel(r)]).filter(([,v])=>v));
@@ -485,7 +525,7 @@ function evHtml(s, o){
   const dateTxt = s.nb>1 ? `${fmtFull(s.start)} → ${fmtFull(s.end)}` : fmtFull(s.start);
   const place = o.style ? ` style="${o.style}"` : '';
   const tip = `${getTitre(s.action)} — ${dateTxt}${s.valid?'':' (prévisionnelle)'}`;
-  return `<div class="ev ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${left?' cont-left':''}${right?' cont-right':''}${isReadOnlyViewer()?' locked':''}"${place} ${isReadOnlyViewer()?'':`onclick="openSession(${s.row.id})"`} title="${esc(tip)}">
+  return `<div class="ev ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${left?' cont-left':''}${right?' cont-right':''}"${place} onclick="openSession(${s.row.id})" title="${esc(tip)}">
       <span class="ev-date">${esc(dateTxt)}</span>
       <span class="ev-top"><span class="ev-ico">${left?'◀ ':''}${ico}</span><span class="ev-title">${esc(getTitre(s.action))}</span>${right?'<span class="ev-ico">▶</span>':''}</span>
       <span class="ev-sub">${esc(sub)}</span>
@@ -654,15 +694,14 @@ function ganttHtml(model, px, lw){
   (px>=6?bot:top).forEach(s=>{ if(s.from>rs) lines+=`<div class="g-line${major.has(s.from)?' major':''}" style="left:${X(s.from)}px"></div>`; });
   if(px>=20) for(let n=rs;n<=re;n++){ const dow=(dateOf(n).getUTCDay()+6)%7; if(dow>=5) lines+=`<div class="g-wk" style="left:${X(n)}px;width:${px}px"></div>`; }
   const today=todayNum(); if(today>=rs && today<=re) lines+=`<div class="g-today" style="left:${X(today)+px/2-1}px"></div>`;
-  const full=hasSuivi(), openS=canOpenSession();
   const rowHtml=r=>{
     const a=r.a, st=statusKey(r.status);
     let t='';
-    if(r.bar){ const s0=Math.max(r.start,rs), e0=Math.min(r.end,re); t+=`<div class="gbar ${st}${r.start<rs?' cl':''}${r.end>re?' cr':''}${full?' clickable':''}" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,4)}px" data-tip="a:${a.id}" ${full?`onclick="openAction(${a.id})"`:''}></div>`; }
-    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'}${openS?' clickable':''}" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" ${openS?`onclick="openSession(${s.row.id})"`:''}></div>`; });
+    if(r.bar){ const s0=Math.max(r.start,rs), e0=Math.min(r.end,re); t+=`<div class="gbar ${st}${r.start<rs?' cl':''}${r.end>re?' cr':''} clickable" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,4)}px" data-tip="a:${a.id}" onclick="openAction(${a.id})"></div>`; }
+    r.sess.forEach(s=>{ const s0=Math.max(s.start,rs), e0=Math.min(s.end,re); t+=`<div class="gsess ${s.valid?'valid':'prov'} mode-${s.mode==='Présentiel'?'presentiel':s.mode==='Distanciel'?'distanciel':'inconnu'} clickable" style="left:${X(s0)}px;width:${Math.max((e0-s0+1)*px,8)}px" data-tip="s:${s.row.id}" onclick="openSession(${s.row.id})"></div>`; });
     r.jal.forEach(j=>{ t+=`<div class="gmile ${j.type}" style="left:${X(j.day)+px/2-6}px" data-tip="j:${a.id}:${j.type}:${j.day}"></div>`; });
     const sub=[getCodeGaia(a), r.start!==null?`${fmtD(r.start)} → ${fmtD(r.end)}`:'sans dates'].filter(Boolean).join(' · ');
-    return `<div class="g-row"><div class="g-label${full?' clickable':''}" ${full?`onclick="openAction(${a.id})"`:''} data-tip="a:${a.id}"><span class="gl-title">${esc(getTitre(a))}</span><span class="gl-sub">${esc(sub)}</span></div><div class="g-track">${t}</div></div>`;
+    return `<div class="g-row"><div class="g-label clickable" onclick="openAction(${a.id})" data-tip="a:${a.id}"><span class="gl-title">${esc(getTitre(a))}</span><span class="gl-sub">${esc(sub)}</span></div><div class="g-track">${t}</div></div>`;
   };
   let body='';
   model.groups.forEach(g=>{
@@ -746,10 +785,67 @@ function placeTip(e){ const tip=document.getElementById('tip'); const w=tip.offs
 document.addEventListener('mouseover', e=>{ const t=e.target.closest && e.target.closest('[data-tip]'); const tip=document.getElementById('tip'); if(!t){ tip.classList.add('hidden'); return; } const h=tipHtml(t.dataset.tip); if(!h){ tip.classList.add('hidden'); return; } tip.innerHTML=h; tip.classList.remove('hidden'); placeTip(e); });
 document.addEventListener('mousemove', e=>{ const tip=document.getElementById('tip'); if(!tip.classList.contains('hidden')) placeTip(e); });
 document.addEventListener('scroll', ()=>document.getElementById('tip').classList.add('hidden'), true);
-// ---- Fiche d'une action (Chefferie, Responsables de suivi, Owner) ----
+// ---- Fiche « catalogue » (Public, Doyens, Référents IGESR) : mêmes rubriques que la fiche du catalogue des actions ----
+const ROMAN = {I:1,II:2,III:3,IV:4,V:5,VI:6,VII:7,VIII:8};
+function axeNum(lib){ const m=String(lib||'').match(/Axe\s+(VIII?|VII?|VI?|IV?|I{1,3})/i); return m ? (ROMAN[m[1].toUpperCase()]||0) : 0; }
+function voletChipHtml(lib){
+  if(!lib) return '';
+  const t=norm(lib).replace(/,/g,'.');
+  const cls=/2\s*\.\s*1/.test(t)?'chip-volet-21':/2\s*\.\s*2/.test(t)?'chip-volet-22':/2\s*\.\s*3/.test(t)?'chip-volet-23':/\b1\b/.test(t)?'chip-volet-1':'';
+  return `<span class="chip-volet ${cls}">${esc(lib)}</span>`;
+}
+function openCatalogue(a, sessionId){
+  const one=(v,map)=>v?noId(labelFor(v,map)):'';
+  const many=(v,map)=>labelsFor(v,map).filter(noId);
+  const annee=getAnnee(a), volet=getVolet(a), axe=getAxe(a), code=getCodeGaia(a);
+  const s0=dayNumOfValue(a.date_debut), e0=dayNumOfValue(a.date_fin);
+  const periode=s0!==null ? (e0!==null?`${fmtD(s0)} → ${fmtD(e0)}`:fmtD(s0)) : (e0!==null?fmtD(e0):'');
+  const ig=boolValue(a.JourneeIG)?'<span class="chip-ig">Journées IG</span>':'';
+  const structs=getStructures(a);
+  const principale=a.id_structure_principale ? one(a.id_structure_principale, STRUCT_MAP) : '';
+  const liste=principale && structs.includes(principale) ? [principale, ...structs.filter(x=>x!==principale)] : structs;
+  const sessions=SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort(sortSessions);
+  const lieux=[...new Set(sessions.filter(s=>s.valid).map(s=>s.mode==='Distanciel'?'À distance':s.lieu).filter(Boolean))];
+  const artic=['Magistère','Mentor'].includes(String(a.articulation_parcours||'').trim()) ? [String(a.articulation_parcours).trim()] : [];
+  const objectif=String(a.objectif||'').trim(), statut=noId(statutActionLabel(a)), modalite=one(a.id_modalite, MODALITE_MAP), actionAxe=one(a.id_action_axe, ACTION_AXE_MAP);
+
+  const section=(label,html)=>html?`<div class="detail-section"><label>${esc(label)}</label>${html}</div>`:'';
+  const tags=(items,cls)=>items.length?`<div class="detail-tags">${items.map(x=>`<span class="tag ${cls}">${esc(x)}</span>`).join('')}</div>`:'';
+  const one1=(x,cls)=>x?tags([x],cls):'';
+  const sesHtml=sessions.length?`<ul class="ses-list">${sessions.map(s=>`<li class="${s.row.id===sessionId?'current':''}">${s.mode==='Présentiel'?'🏫':s.mode==='Distanciel'?'💻':'📅'} <strong>${esc(s.nb>1?`${fmtD(s.start)} → ${fmtD(s.end)}`:fmtD(s.start))}</strong> ${esc([s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:''].filter(Boolean).join(' · '))}${s.valid?'':' <span class="tag tag-prov">prévisionnelle</span>'}</li>`).join('')}</ul>`:'';
+
+  document.getElementById('modal').classList.add('cat');
+  document.getElementById('modal-band').className='modal-band'+(axeNum(axe)?' band-'+axeNum(axe):'');
+  document.getElementById('modal-title').textContent=getTitre(a);
+  document.getElementById('modal-meta').innerHTML=[voletChipHtml(volet), ig, axe?esc(axe):'', periode?esc(periode):''].filter(Boolean).join(' · ');
+  document.getElementById('modal-body').innerHTML=`
+    ${section('Objectif', objectif?`<div class="detail-text">${esc(objectif)}</div>`:'')}
+    ${section(sessions.length>1?`Dates des ${sessions.length} sessions`:'Date de la session', sesHtml)}
+    <div class="detail-grid">
+      ${section('Degré', tags(many(a.Degre, DEGRE_MAP),'tag-axe'))}
+      ${section('Année scolaire', one1(annee,'tag-days'))}
+      ${section('Période', periode?`<div class="detail-tags"><span class="tag tag-periode">📅 ${esc(periode)}</span></div>`:'')}
+      ${section('Volet', volet||ig?`<div class="detail-tags">${voletChipHtml(volet)}${ig}</div>`:'')}
+      ${section('Axe', one1(axe,'tag-axe'))}
+      ${section('Action du schéma directeur', actionAxe?`<div class="detail-text">${esc(actionAxe)}</div>`:'')}
+      ${section('Modalité', one1(modalite,'tag-modal'))}
+      ${section('Modalité pédagogique', tags(many(a.id_format, FORMAT_MAP),'tag-format'))}
+      ${section('Articulation', tags(artic,'tag-artic'))}
+      ${section('Lieux', tags(lieux,'tag-days'))}
+      ${section('Statut', one1(statut,'tag-days'))}
+      ${section(liste.length>1?'Structures porteuses':'Structure porteuse', liste.length?`<div class="detail-tags">${liste.map(x=>principale&&x!==principale?`<span class="tag tag-struct assoc" title="Structure associée">${esc(x)}</span>`:`<span class="tag tag-struct">${esc(x)}</span>`).join('')}</div>`:'')}
+      ${section('Publics cibles', tags(many(a.id_publics, PUBLIC_MAP),'tag-public'))}
+      ${section('Code GAIA', code?tags(['GAIA '+code],'tag-days'):'')}
+    </div>`;
+  document.getElementById('modal-body').scrollTop=0;
+  document.getElementById('overlay').classList.remove('hidden');
+}
+
+// ---- Fiche d'une action (Chefferie, Responsables de suivi, Owner) ; les autres profils ont la fiche « catalogue » ----
 function openAction(id){
-  if(!hasSuivi()) return;
   const a=ALL_ACTIONS.find(x=>String(x.id)===String(id)); if(!a) return;
+  if(!hasSuivi()){ openCatalogue(a); return; }
+  document.getElementById('modal').classList.remove('cat');
   document.getElementById('modal-band').className='modal-band';
   document.getElementById('modal-title').textContent=getTitre(a);
   const annee=getAnnee(a), code=getCodeGaia(a), last=lastEntry(a.id), st=lastStatusLabel(a.id), vol=getVolet(a), axe=getAxe(a);
@@ -815,9 +911,10 @@ function exportGanttCsv(){
 
 // ---- Modale de détail (lecture seule) ----
 function openSession(id){
-  if(!canOpenSession()) return;
   const s=SESSIONS.find(x=>String(x.row.id)===String(id)); if(!s) return;
   const a=s.action;
+  if(!hasSuivi()){ openCatalogue(a, s.row.id); return; }
+  document.getElementById('modal').classList.remove('cat');
   document.getElementById('modal-band').className='modal-band'+(s.valid?'':' prov');
   document.getElementById('modal-title').textContent=getTitre(a);
   const annee=getAnnee(a), code=getCodeGaia(a);
@@ -831,13 +928,13 @@ function openSession(id){
       <div><span class="k">Mode</span><span class="v">${modeTag}</span></div>
       ${s.modalite?`<div><span class="k">Modalité (durée)</span><span class="v">${esc(s.modalite)}</span></div>`:''}
       ${s.mode==='Présentiel'&&s.lieu?`<div><span class="k">Lieu</span><span class="v">${esc(s.lieu)}</span></div>`:''}
-      ${isPublic()?'':`<div><span class="k">Statut</span><span class="v"><span class="tag ${s.valid?'tag-valid':'tag-prov'}">${s.valid?'Validée':'Prévisionnelle (non validée)'}</span></span></div>`}
+      <div><span class="k">Statut</span><span class="v"><span class="tag ${s.valid?'tag-valid':'tag-prov'}">${s.valid?'Validée':'Prévisionnelle (non validée)'}</span></span></div>
       ${s.presents!==null?`<div><span class="k">Présents</span><span class="v">${esc(new Intl.NumberFormat('fr-FR').format(s.presents))}</span></div>`:''}
     </div></div></div>
-    ${isPublic()?'':`<div><div class="section-title">Commentaire</div><div class="box message${s.commentaire?'':' none'}">${s.commentaire?esc(s.commentaire):'Aucun commentaire pour cette date.'}</div></div>`}
+    <div><div class="section-title">Commentaire</div><div class="box message${s.commentaire?'':' none'}">${s.commentaire?esc(s.commentaire):'Aucun commentaire pour cette date.'}</div></div>
     <div><div class="section-title">Action de formation</div><div class="box"><div class="kv">
       <div><span class="k">Structure</span><span class="v">${esc(structs||'—')}</span></div>
-      ${isPublic()?'':`<div><span class="k">Responsable(s) du suivi</span><span class="v">${esc(resp||'—')}</span></div>`}
+      <div><span class="k">Responsable(s) du suivi</span><span class="v">${esc(resp||'—')}</span></div>
     </div></div></div>`;
   document.getElementById('overlay').classList.remove('hidden');
 }
