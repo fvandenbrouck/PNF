@@ -9,6 +9,7 @@
 <!-- Version v3 : troisième vue « Gantt » (année scolaire, zoom jours / semaines / mois / trimestres) : une ligne par action avec sa barre (date de début à date de fin, colorée selon le dernier statut de suivi), ses sessions (Dates_sessions) et ses jalons (COPIL, échéance) ; regroupement au choix (volet, axe, responsable de suivi, structure) ; actions annulées, fusionnées ou reportées masquées par défaut ; actions sans dates listées à part ; infobulles ; impression / PDF et export CSV -->
 <!-- Version v4 : vue Public pour toute personne ayant accès au document (sessions validées seulement ; actions annulées, fusionnées ou reportées écartées ; ni responsables, ni COPIL, ni statuts, ni commentaires, ni présents) ; sessions sur plusieurs jours étalées même quand ModaliteX n’est pas lisible -->
 <!-- Version v5 : Public, Doyens et Référents IGESR ouvrent, au clic sur une session ou une action, la même fiche que celle du catalogue des actions, avec les dates des sessions -->
+<!-- Version v6 : case à cocher « Journées IG » dans les filtres (vues Semaine, Mois et Gantt, tous les profils) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -48,6 +49,9 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 .tb-sel select:focus { border-color:var(--navy); background-color:#fff; }
 .btn { font-family:'DM Sans',sans-serif; font-size:11px; border:1px solid var(--border); padding:7px 10px; border-radius:7px; cursor:pointer; white-space:nowrap; background:var(--white); color:var(--ink2); }
 .btn:hover { border-color:var(--navy); color:var(--navy); }
+/* Case à cocher de la barre d'outils, comme dans le catalogue des actions */
+.tb-check { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--border); border-radius:7px; background:var(--bg); font-size:11px; color:var(--ink); cursor:pointer; white-space:nowrap; }
+.tb-check input { accent-color:var(--navy); }
 .btn-reset { background:transparent; color:var(--ink3); }
 .btn-reset:hover { border-color:var(--strawberry); color:var(--strawberry); }
 .count { font-family:'DM Mono',monospace; font-size:10px; color:var(--ink3); background:var(--lilas); padding:5px 10px; border-radius:999px; white-space:nowrap; }
@@ -276,6 +280,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
   <div class="tb-sel"><select id="f-mode" onchange="render()"><option value="">Présentiel et distanciel</option><option value="Présentiel">Présentiel</option><option value="Distanciel">Distanciel</option></select></div>
   <div class="tb-sel"><select id="f-etat" onchange="render()"><option value="">Validées et prévisionnelles</option><option value="valid">Validées</option><option value="prov">Prévisionnelles</option></select></div>
   <div class="tb-sel"><select id="f-responsable-suivi" onchange="render()"><option value="">Responsables de suivi</option></select></div>
+  <label class="tb-check" title="Afficher uniquement les journées IG"><input type="checkbox" id="f-journee-ig" onchange="render()"><span>Journées IG</span></label>
   <button class="btn btn-reset" onclick="resetFilters()" title="Réinitialiser les filtres">✕</button>
   <button class="btn" onclick="reloadData()" title="Relire les dates depuis Grist">↻ Actualiser</button>
   <span class="count" id="count">–</span>
@@ -326,7 +331,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v5 vues semaine / mois / Gantt, fiche catalogue, chargé');
+console.info('[widget-calendrier-sessions] v6 vues semaine / mois / Gantt, filtre Journées IG, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
@@ -483,13 +488,16 @@ function fillFilters(){
   fillSelect('f-annee', SESSIONS.map(s=>getAnnee(s.action)));
   fillSelect('f-responsable-suivi', SESSIONS.flatMap(s=>getResponsablesAction(s.action)));
 }
-function resetFilters(){ ['f-annee','f-mode','f-etat','f-responsable-suivi'].forEach(id=>document.getElementById(id).value=''); document.getElementById('f-search').value=''; render(); }
+function resetFilters(){ ['f-annee','f-mode','f-etat','f-responsable-suivi'].forEach(id=>document.getElementById(id).value=''); document.getElementById('f-search').value=''; document.getElementById('f-journee-ig').checked=false; render(); }
+function onlyJourneesIG(){ return document.getElementById('f-journee-ig').checked; }
 function searchNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
 function sessionText(s){ return searchNorm([getTitre(s.action), getCodeGaia(s.action), getAnnee(s.action), ...getStructures(s.action), ...getResponsablesAction(s.action), s.mode, s.modalite, s.lieu, s.commentaire].join(' ')); }
 function filteredSessions(){
   const q=searchNorm(document.getElementById('f-search').value).trim();
   const annee=document.getElementById('f-annee').value, mode=document.getElementById('f-mode').value, etat=document.getElementById('f-etat').value, resp=document.getElementById('f-responsable-suivi').value;
+  const ig=onlyJourneesIG();
   return SESSIONS.filter(s=>{
+    if(ig && !boolValue(s.action.JourneeIG)) return false;
     if(annee && getAnnee(s.action)!==annee) return false;
     if(mode && s.mode!==mode) return false;
     if(etat==='valid' && !s.valid) return false;
@@ -644,7 +652,9 @@ function ganttModel(){
   const annee=document.getElementById('f-annee').value, mode=document.getElementById('f-mode').value, etat=document.getElementById('f-etat').value, resp=document.getElementById('f-responsable-suivi').value;
   const sessBy={}; SESSIONS.forEach(s=>{ (sessBy[String(s.action.id)]=sessBy[String(s.action.id)]||[]).push(s); });
   const rows=[], noDates=[]; let nSess=0;
+  const ig=onlyJourneesIG();
   ALL_ACTIONS.forEach(a=>{
+    if(ig && !boolValue(a.JourneeIG)) return;
     if(annee && getAnnee(a)!==annee) return;
     if(resp && !getResponsablesAction(a).includes(resp)) return;
     if(!GSHOWEXCL && isExcludedAction(a)) return;
@@ -885,7 +895,7 @@ function printGantt(){
     .g-head, .g-corner, .g-label { position:static !important; }
     .g-row, .g-grp { break-inside:avoid; }
     .tip { display:none; }
-  </style></head><body><h1>${esc(title)}</h1><p class="sub">Imprimé le ${esc(fmtD(todayNum()))} · ${m.nActions} action${m.nActions>1?'s':''} · ${m.nSess} session${m.nSess>1?'s':''}${document.getElementById('g-showexcl').checked?' · actions annulées, fusionnées ou reportées incluses':''}</p>${ganttHtml(m, px, lw)}</body></html>`;
+  </style></head><body><h1>${esc(title)}</h1><p class="sub">Imprimé le ${esc(fmtD(todayNum()))} · ${m.nActions} action${m.nActions>1?'s':''} · ${m.nSess} session${m.nSess>1?'s':''}${onlyJourneesIG()?' · journées IG uniquement':''}${document.getElementById('g-showexcl').checked?' · actions annulées, fusionnées ou reportées incluses':''}</p>${ganttHtml(m, px, lw)}</body></html>`;
   const w=window.open('', '_blank');
   if(!w){ window.print(); return; }
   w.document.open(); w.document.write(html); w.document.close(); w.focus();
