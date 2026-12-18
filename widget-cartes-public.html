@@ -23,6 +23,7 @@
 <!-- Version v61 : les lieux d'une action sont lus dans les dates de session validées (table Dates_sessions) : lieu des sessions en présentiel, « À distance » pour les sessions en distanciel -->
 <!-- Version v62 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) -->
 <!-- Version v64 : dates des sessions validées (table Dates_sessions) sur les cartes et dans la fiche ; aucune date pour une action annulée, fusionnée ou reportée -->
+<!-- Version v65 : les dates non validées apparaissent aussi, signalées « prévisionnelle » (pointillés) ; les lieux restent ceux des sessions validées -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -397,6 +398,8 @@ html, body, input, select, textarea, button {
 .tag-artic   { background: rgba(232,232,245,.9); color: #1B3A6B; }
 .tag-days    { background: rgba(27,58,107,.06); color: var(--ink2); }
 .tag-session { background: rgba(168,221,216,.25); color: #1a6b65; border: 1px solid rgba(26,107,101,.35); font-family: 'DM Mono', monospace; }
+.tag-session.prov { background: #fff; border: 1px dashed var(--ink3); color: var(--ink2); }
+.ses-list li.prov { border-style: dashed; }
 .ses-list { list-style: none; display: grid; gap: 4px; }
 .ses-list li { font-size: 12px; color: var(--ink2); line-height: 1.5; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; }
 .ses-list li strong { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--navy); }
@@ -593,7 +596,7 @@ html, body, input, select, textarea, button {
 </div>
 
 <script>
-console.info('[widget-cartes-public] v64 dates des sessions chargées');
+console.info('[widget-cartes-public] v65 dates validées et prévisionnelles chargées');
 
 // Widget public — lecture seule.
 // Important : ce widget ne demande que l'accès « read table » et ne contient aucune action AddRecord/UpdateRecord.
@@ -913,7 +916,7 @@ function lieuxForAction(a) {
   return [...new Set(lieux)];
 }
 
-// ---- Dates des sessions validées ----
+// ---- Dates des sessions (validées et prévisionnelles) ----
 const DAY_MS = 86400000;
 function sessionDay(v) {
   if (v === null || v === undefined || v === '') return null;
@@ -928,7 +931,7 @@ function sessionsForAction(a) {
   if (/annul|fusionn|report/.test(normalizeSearchText(statutText(a)))) return [];
   const actionId = String(a && a.id || '');
   return DATES_ROWS
-    .filter(d => String(sessionActionId(d)) === actionId && boolValue(d.Validee))
+    .filter(d => String(sessionActionId(d)) === actionId)
     .map(d => {
       const start = sessionDay(d.Date);
       if (start === null) return null;
@@ -936,7 +939,7 @@ function sessionsForAction(a) {
       // NbJours ne compte que pour les sessions « Plusieurs journées » (ou si le libellé n'est pas lisible).
       const nb = (!duree || normalizeSearchText(duree).includes('plusieurs')) ? Math.max(1, Math.round(Number(d.NbJours) || 1)) : 1;
       const mode = String(d.Mode || '').trim();
-      return { start, end: start + nb - 1, mode, duree, lieu: mode === 'Distanciel' ? '' : lieuValue(d.Lieu) };
+      return { start, end: start + nb - 1, mode, duree, lieu: mode === 'Distanciel' ? '' : lieuValue(d.Lieu), valid: boolValue(d.Validee) };
     })
     .filter(Boolean)
     .sort((x, y) => x.start - y.start);
@@ -1637,7 +1640,7 @@ function openModal(a) {
 
   document.getElementById('modal-body').innerHTML = `
     ${section('Objectif', firstText(a, 'objectif') ? `<div class="detail-text">${esc(firstText(a, 'objectif'))}</div>` : '')}
-    ${section(sessions.length > 1 ? `Dates des ${sessions.length} sessions` : 'Date de la session', sessions.length ? `<ul class="ses-list">${sessions.map(x => `<li>${modeIcon(x.mode)} <strong>${esc(sessionDates(x))}</strong> ${esc([x.mode, x.duree, x.lieu].filter(Boolean).join(' · '))}</li>`).join('')}</ul>` : '')}
+    ${section(sessions.length > 1 ? `Dates des ${sessions.length} sessions` : 'Date de la session', sessions.length ? `<ul class="ses-list">${sessions.map(x => `<li class="${x.valid ? '' : 'prov'}">${modeIcon(x.mode)} <strong>${esc(sessionDates(x))}</strong> ${esc([x.mode, x.duree, x.lieu].filter(Boolean).join(' · '))}${x.valid ? '' : ' <span class="tag tag-days">prévisionnelle</span>'}</li>`).join('')}</ul>` : '')}
     <div class="detail-grid">
       ${section('Degré', tagList(degres, 'tag-axe'))}
       ${section('Année scolaire', firstText(a, 'annee_scolaire') ? `<div class="detail-tags"><span class="tag tag-days">${esc(firstText(a, 'annee_scolaire'))}</span></div>` : '')}
@@ -1710,7 +1713,7 @@ function cardHtml(a, i) {
           ${actionAxe ? `<div class="meta-row"><span class="meta-label">Action</span><div class="meta-value"><span class="tag tag-axe">${esc(actionAxe)}</span></div></div>` : ''}
           ${structs.length ? `<div class="meta-row"><span class="meta-label">Structure</span><div class="meta-value tags">${structs.map(s => structTag(s, principale)).join('')}</div></div>` : ''}
           ${periode ? `<div class="meta-row"><span class="meta-label">Période</span><div class="meta-value"><span class="tag tag-periode">📅 ${esc(periode)}</span></div></div>` : ''}
-          ${sessions.length ? `<div class="meta-row"><span class="meta-label">Sessions</span><div class="meta-value tags">${sessions.map(x => `<span class="tag tag-session" title="${esc([x.mode, x.duree, x.lieu].filter(Boolean).join(' · '))}">${modeIcon(x.mode)} ${esc(sessionDates(x))}</span>`).join('')}</div></div>` : ''}
+          ${sessions.length ? `<div class="meta-row"><span class="meta-label">Sessions</span><div class="meta-value tags">${sessions.map(x => `<span class="tag tag-session${x.valid ? '' : ' prov'}" title="${esc([x.mode, x.duree, x.lieu, x.valid ? '' : 'date prévisionnelle (non validée)'].filter(Boolean).join(' · '))}">${modeIcon(x.mode)} ${esc(sessionDates(x))}${x.valid ? '' : ' · prévisionnelle'}</span>`).join('')}</div></div>` : ''}
           ${modalLib ? `<div class="meta-row"><span class="meta-label">Modalité</span><div class="meta-value"><span class="tag tag-modal">${esc(modalLib)}</span></div></div>` : ''}
           ${formatLib ? `<div class="meta-row"><span class="meta-label">Modalité pédagogique</span><div class="meta-value tags">${formatList(a).map(f => `<span class="tag tag-format">${esc(f)}</span>`).join('')}</div></div>` : ''}
           ${artic.length ? `<div class="meta-row"><span class="meta-label">Articulation</span><div class="meta-value tags">${artic.map(x => `<span class="tag tag-artic">${esc(x)}</span>`).join('')}</div></div>` : ''}

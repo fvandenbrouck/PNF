@@ -10,6 +10,7 @@
 <!-- Version v4 : vue Public pour toute personne ayant accès au document (sessions validées seulement ; actions annulées, fusionnées ou reportées écartées ; ni responsables, ni COPIL, ni statuts, ni commentaires, ni présents) ; sessions sur plusieurs jours étalées même quand ModaliteX n’est pas lisible -->
 <!-- Version v5 : Public, Doyens et Référents IGESR ouvrent, au clic sur une session ou une action, la même fiche que celle du catalogue des actions, avec les dates des sessions -->
 <!-- Version v6 : case à cocher « Journées IG » dans les filtres (vues Semaine, Mois et Gantt, tous les profils) -->
+<!-- Version v8 : la vue Public montre aussi les sessions prévisionnelles (pointillés, filtre et mention comme pour les autres profils) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -331,7 +332,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-calendrier-sessions] v6 vues semaine / mois / Gantt, filtre Journées IG, chargé');
+console.info('[widget-calendrier-sessions] v8 vues semaine / mois / Gantt, dates prévisionnelles en vue Public, chargé');
 // Lecture seule : ce widget ne modifie rien. Les dates se saisissent, se valident et se suppriment
 // dans l'onglet « Date des sessions » du Journal de bord (widget-journal_actions.html).
 let ALL_ACTIONS = [], DATES_ROWS = [], SESSIONS = [], JOURNAL_ROWS = [], JOURNAL_BY_ACTION = {};
@@ -410,7 +411,7 @@ function isoWeek(n){ const d=dateOf(n); const t=new Date(Date.UTC(d.getUTCFullYe
 // ---- Accès ----
 // Complet : Owner, Chefferie, Responsable_suivi.
 // Lecture seule : Referent_IGESR et Doyen voient le calendrier sans le suivi.
-// Public : toute autre personne ayant accès au document : sessions validées, sans suivi. Ces trois profils ouvrent la fiche du catalogue.
+// Public : toute autre personne ayant accès au document : sessions validées et prévisionnelles, sans suivi. Ces trois profils ouvrent la fiche du catalogue.
 // Ces filtres sont de l'affichage ;
 // ce qui est réellement lisible dépend des règles d'accès du document.
 async function resolveAccess(){
@@ -453,15 +454,14 @@ async function loadData(){
     STATUT_ACTION_MAP=Object.fromEntries(toRows(statutAction).map(r=>[String(r.id),firstText(r,['statut','Statut','label','Label'])]).filter(([,v])=>v));
     VOLET_MAP=Object.fromEntries(toRows(volets).map(r=>[String(r.id),simpleLabel(r)]).filter(([,v])=>v));
     AXE_MAP=Object.fromEntries(toRows(axes).map(r=>[String(r.id),simpleLabel(r)]).filter(([,v])=>v));
-    if(isPublic()){ ALL_ACTIONS=ALL_ACTIONS.filter(a=>!isExcludedAction(a)); DATES_ROWS=DATES_ROWS.filter(d=>boolValue(d.Validee)); }
+    if(isPublic()){ ALL_ACTIONS=ALL_ACTIONS.filter(a=>!isExcludedAction(a)); }
     JOURNAL_BY_ACTION={};
     JOURNAL_ROWS.forEach(j=>{ const id=String(refId(j.Action)); if(id) (JOURNAL_BY_ACTION[id]=JOURNAL_BY_ACTION[id]||[]).push(j); });
     Object.values(JOURNAL_BY_ACTION).forEach(l=>l.sort((a,b)=>(dayNumOfValue(b.Date)||0)-(dayNumOfValue(a.Date)||0) || b.id-a.id));
     buildSessions();
     if(ANCHOR===null){ ANCHOR=todayNum(); try{ const v=localStorage.getItem('pnf-calendrier-sessions-vue'); if(v==='month'||v==='week'||v==='gantt') VIEW=v; const z=localStorage.getItem('pnf-gantt-echelle'); if(ZOOMS[z]) GZOOM=z; const g=localStorage.getItem('pnf-gantt-groupe'); if(GROUPS[g]) GGROUP=g; }catch(e){} }
     document.getElementById('f-responsable-suivi').parentElement.style.display = hasSuivi() ? '' : 'none';
-    document.getElementById('f-etat').parentElement.style.display = isPublic() ? 'none' : '';
-    document.querySelector('.tb-title span').textContent = isPublic() ? 'PNF · sessions validées' : 'Pilotage PNF';
+    document.querySelector('.tb-title span').textContent = isPublic() ? 'PNF · vue Public' : 'Pilotage PNF';
     document.getElementById('f-search').placeholder = isPublic() ? 'Rechercher une action, un lieu…' : 'Rechercher une action, un commentaire…';
     initGanttBar();
     fillFilters(); LOADED=true; render();
@@ -724,10 +724,10 @@ function ganttHtml(model, px, lw){
 }
 function renderLegend(){
   const lg=document.getElementById('legend'), pub=isPublic();
-  if(VIEW!=='gantt'){ lg.innerHTML=(pub?'<span><i class="lg valid"></i>Session validée</span>':'<span><i class="lg valid"></i>Validée</span><span><i class="lg prov"></i>Prévisionnelle (non validée)</span>')+'<span>🏫 Présentiel</span><span>💻 Distanciel</span>'; return; }
+  if(VIEW!=='gantt'){ lg.innerHTML='<span><i class="lg valid"></i>Validée</span><span><i class="lg prov"></i>Prévisionnelle (non validée)</span><span>🏫 Présentiel</span><span>💻 Distanciel</span>'; return; }
   const sw=(bg,bd)=>`<i class="lg2" style="background:${bg};border-color:${bd}"></i>`;
   lg.innerHTML = (hasSuivi() ? `<span>Période de l’action, selon le dernier suivi :</span><span>${sw('#A8DDD8','#1a6b65')}En cours</span><span>${sw('#F9C59A','#8a4a10')}Blocage</span><span>${sw('#F5A0A8','#8a2030')}Arbitrage</span><span>${sw('#C8B4E0','#4e3370')}Report</span><span>${sw('#d6d6d6','#666')}Clôturé</span>` : `<span>${sw('#e8edf5','#8a8070')}Période de l’action</span>`)
-    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel${pub?'':' <i class="lg2" style="background:#fff;border-color:#1B3A6B;border-style:dashed"></i>prévisionnelle'}</span>` + (pub?'':`<span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>`) + (hasSuivi()?`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`:'') + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
+    + `<span>Sessions : ${sw('#1a6b65','#1a6b65')}présentiel ${sw('#4e3370','#4e3370')}distanciel <i class="lg2" style="background:#fff;border-color:#1B3A6B;border-style:dashed"></i>prévisionnelle</span>` + (pub?'':`<span><i class="lgd" style="background:#1B3A6B"></i>COPIL</span>`) + (hasSuivi()?`<span><i class="lgd" style="background:#8a2030;border-radius:50%"></i>Échéance</span>`:'') + `<span><i class="lg2" style="border-color:#F5A0A8;border-width:0 0 0 2px;background:none;height:11px"></i>Aujourd’hui</span>`;
 }
 function initGanttBar(){
   const gs=document.getElementById('g-group'), zs=document.getElementById('g-zoom');
@@ -783,7 +783,7 @@ function tipHtml(spec){
   }
   if(kind==='s'){
     const s=SESSIONS.find(x=>String(x.row.id)===p[0]); if(!s) return '';
-    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:'', isPublic()?'':s.valid?'validée':'prévisionnelle'].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
+    return `<b>${esc(getTitre(s.action))}</b>Session · ${s.nb>1?`${esc(fmtD(s.start))} → ${esc(fmtD(s.end))}`:esc(fmtD(s.start))}<br>${esc([s.mode||'mode à compléter', s.modalite, s.mode==='Présentiel'?s.lieu:'', s.valid?'validée':'prévisionnelle'].filter(Boolean).join(' · '))}${full&&s.commentaire?`<br><i>Commentaire</i> ${esc(s.commentaire.slice(0,200))}`:''}`;
   }
   if(kind==='j'){
     const a=ALL_ACTIONS.find(x=>String(x.id)===p[0]); if(!a) return '';
@@ -905,13 +905,13 @@ function printGantt(){
 function csvCell(v){ let t=String(v??'').replace(/\r?\n/g,' '); if(/^[=+\-@\t\r]/.test(t)) t="'"+t; return /[;"\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; }
 function exportGanttCsv(){
   if(!GVIEW) return; const suivi=hasSuivi(), struct=hasStructure(), pub=isPublic(); const iso=n=>n===null||n===undefined?'':isoOf(n);
-  const head=['type','code_gaia','titre','annee','volet','axe', ...(struct?['structure']:[]), ...(suivi?['responsables_suivi','dernier_statut_suivi']:[]), 'debut','fin','mode','modalite','lieu', ...(pub?[]:['etat_session','presents','commentaire'])];
+  const head=['type','code_gaia','titre','annee','volet','axe', ...(struct?['structure']:[]), ...(suivi?['responsables_suivi','dernier_statut_suivi']:[]), 'debut','fin','mode','modalite','lieu','etat_session', ...(pub?[]:['presents','commentaire'])];
   const baseOf=a=>[getCodeGaia(a),getTitre(a),getAnnee(a),getVolet(a),getAxe(a), ...(struct?[getStructures(a).join(', ')]:[]), ...(suivi?[getResponsablesAction(a).join(', '),lastStatusLabel(a.id)]:[])];
   const line=(type,a,cells)=>{ const r=[type,...baseOf(a),...cells]; while(r.length<head.length) r.push(''); return r; };
   const rows=[]; const seen=new Set();
   GVIEW.groups.forEach(g=>g.rows.forEach(r=>{ if(seen.has(r.a.id)) return; seen.add(r.a.id); const a=r.a;
     rows.push(line('action',a,[iso(dayNumOfValue(a.date_debut)), iso(dayNumOfValue(a.date_fin))]));
-    SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort((x,y)=>x.start-y.start).forEach(s=>rows.push(line('session',a,[iso(s.start), iso(s.end), s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:'', ...(pub?[]:[s.valid?'validée':'prévisionnelle', s.presents??'', suivi?s.commentaire:''])])));
+    SESSIONS.filter(s=>String(s.action.id)===String(a.id)).sort((x,y)=>x.start-y.start).forEach(s=>rows.push(line('session',a,[iso(s.start), iso(s.end), s.mode, s.modalite, s.mode==='Présentiel'?s.lieu:'', s.valid?'validée':'prévisionnelle', ...(pub?[]:[s.presents??'', suivi?s.commentaire:''])])));
     jalonsOf(a).sort((x,y)=>x.day-y.day).forEach(j=>rows.push(line(j.type==='copil'?'COPIL':'échéance',a,[iso(j.day), iso(j.day)])));
   }));
   GVIEW.noDates.forEach(a=>rows.push(line('action sans dates',a,[])));
