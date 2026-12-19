@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PNF — Accueil</title>
+<!-- Version v1 : page d'accueil qui dirige vers les vues, avec des cartes adaptées au profil (Public, Doyen, Référent IGÉSR) -->
+<!-- Version v2 : carte « Déposer une proposition » jusqu'au 31 janvier 2027 inclus ; le lien du formulaire est un réglage du widget dans le document Grist, pas dans ce dépôt public -->
+<!-- Version v3 : versions « Chefferie du bureau de la formation » et « Chargées et chargés d'études du bureau de la formation », avec les cartes de leurs vues -->
+<!-- Version v4 : versions DGRH, DS et DJEPVA ; les cartes Arbitrage et Import Excel suivent la matrice des droits (table « Droits_arbitrage ») -->
+<script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<link href="fonts/fonts.css" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --turquoise:#A8DDD8; --peach:#F9C59A; --strawberry:#F5A0A8; --lilas:#C8B4E0;
+  --navy:#1B3A6B; --navy-l:#e8edf5; --bg:#F7F5F2; --white:#ffffff;
+  --ink:#1a1208; --ink2:#4a3f2f; --ink3:#8a8070; --border:#E0D8CC;
+}
+html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--ink); min-height:100%; }
+main { max-width:860px; margin:0 auto; padding:36px 20px 48px; }
+header { margin-bottom:26px; }
+.kicker { font-family:'DM Mono',monospace; font-size:10px; color:var(--ink3); text-transform:uppercase; letter-spacing:.08em; }
+h1 { font-family:'Fraunces',serif; font-weight:500; font-size:28px; line-height:1.2; margin:6px 0 8px; }
+.intro { font-size:14px; color:var(--ink2); line-height:1.6; }
+.cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; }
+.card { display:flex; flex-direction:column; gap:8px; background:var(--white); border:1px solid var(--border); border-top:5px solid var(--navy);
+  border-radius:12px; padding:18px 20px 16px; text-decoration:none; color:inherit; }
+a.card { transition:transform .12s, box-shadow .12s; }
+a.card:hover, a.card:focus-visible { transform:translateY(-2px); box-shadow:0 8px 22px rgba(26,18,8,.12); outline:none; }
+.cards.dense { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+@media (max-width:820px) { .cards.dense { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.card.turquoise { border-top-color:var(--turquoise); }
+.card.peach { border-top-color:var(--peach); }
+.card.strawberry { border-top-color:var(--strawberry); }
+.card.lilas { border-top-color:var(--lilas); }
+.icon { font-size:24px; line-height:1; }
+.card h2 { font-family:'Fraunces',serif; font-weight:500; font-size:18px; line-height:1.25; }
+.card p { font-size:13px; color:var(--ink2); line-height:1.55; flex:1; }
+.go { font-size:12.5px; font-weight:600; color:var(--navy); }
+.nolink { font-size:12px; color:var(--ink3); }
+.card.depot { border-top-color:var(--navy); background:var(--navy-l); margin-bottom:16px; }
+.reglage { margin-top:28px; border:1px dashed var(--border); border-radius:10px; padding:14px 16px; font-size:12.5px; color:var(--ink2); line-height:1.6; }
+.reglage[hidden] { display:none; }
+.reglage summary { cursor:pointer; font-weight:600; }
+.reglage[open] summary { margin-bottom:10px; }
+.reglage label { display:block; font-weight:600; margin-bottom:6px; }
+.reglage input { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; }
+.reglage button { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--navy); background:var(--navy); color:#fff; cursor:pointer; }
+.message { text-align:center; padding:60px 20px; color:var(--ink3); font-size:13px; }
+@media (max-width:640px) { .cards, .cards.dense { grid-template-columns:1fr; } main { padding:22px 14px 32px; } h1 { font-size:23px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="kicker" id="kicker">Pilotage PNF</div>
+    <h1 id="title">Programme national de formation</h1>
+    <p class="intro">Choisissez la vue à consulter.</p>
+  </header>
+  <div id="depot"></div>
+  <div class="cards" id="cards"><div class="message">Chargement…</div></div>
+  <details class="reglage" id="reglage" hidden>
+    <summary>Réglage du lien de dépôt (propriétaire du document)</summary>
+    <label for="lien-depot">Lien du formulaire de dépôt. Seul un propriétaire du document peut l’enregistrer.</label>
+    <input id="lien-depot" type="url" placeholder="https://grist.numerique.gouv.fr/…/forms/…">
+    <button id="lien-ok">Appliquer</button>
+    <div id="lien-etat"></div>
+  </details>
+</main>
+
+<script>
+console.info('[widget-accueil] v4 chargé');
+const CONSULTATION = ['Doyen','Referent_IGESR'];
+const SUIVI = ['Responsable_suivi','Chefferie'];
+const DIRECTIONS = ['DGRH','DS','DJEPVA'];
+const PROFILS = ['Public', ...CONSULTATION, ...SUIVI, ...DIRECTIONS];
+const COPIL = [...CONSULTATION, ...SUIVI];
+const LIBELLES = { Public:'Consultation', Doyen:'Doyen · consultation', Referent_IGESR:'Référent IGÉSR',
+  Responsable_suivi:'Chargées et chargés d’études du bureau de la formation', Chefferie:'Chefferie du bureau de la formation',
+  DGRH:'Direction générale des ressources humaines', DS:'Direction des sports',
+  DJEPVA:'Direction de la jeunesse, de l’éducation populaire et de la vie associative' };
+// Droits sur le recueil si la table « Droits_arbitrage » n'est pas lisible.
+const DROITS_DEFAUT = {
+  Chefferie:{ Visualiser:true, Consolider:true, Instruire:true, Verser:true, Importer:true },
+  Responsable_suivi:{ Visualiser:true, Consolider:true },
+  DGRH:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true },
+  DS:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true },
+  DJEPVA:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true } };
+
+// Une carte par vue, dans l'ordre d'affichage. « widget » (ou « nom ») sert à retrouver la page Grist ; « page » est l'identifiant de secours.
+const VUES = [
+  { widget:'widget-cartes.html', page:20, icon:'🗂️', couleur:'peach', titre:'Pilotage des actions', profils:SUIVI,
+    texte:()=>'Inscrire, modifier ou supprimer les actions du catalogue.' },
+  { widget:'widget-journal_actions.html', page:19, icon:'📓', couleur:'turquoise', titre:'Journal de bord', profils:SUIVI,
+    texte:()=>'Pilotage, COPIL, sessions, courrier aux recteurs, programme et bilan de chaque action.' },
+  { widget:'widget-alertes.html', page:23, icon:'⚠️', couleur:'strawberry', titre:'Alertes', profils:SUIVI,
+    texte:()=>'Les actions bloquées, à arbitrer ou au bilan incomplet.' },
+  { widget:'widget-cartes-public.html', page:13, icon:'📚', couleur:'peach', titre:'Catalogue des actions du PNF', profils:PROFILS,
+    texte:()=>'Toutes les actions de formation : objectif, publics, dates et lieux. Recherche et filtres.' },
+  { widget:'widget-calendrier-sessions.html', page:39, icon:'📅', couleur:'turquoise', titre:'Calendrier des sessions', profils:PROFILS,
+    texte:()=>'Les dates des sessions, par semaine, par mois ou sur l’année (Gantt).' },
+  { widget:'widget-copil-calendrier.html', page:27, icon:'📆', couleur:'lilas', titre:'Calendrier des COPIL', profils:COPIL,
+    texte:()=>'L’agenda des comités de pilotage des actions : dates, structures, responsables de suivi et référents.' },
+  { widget:'widget-cartes-copil.html', page:14, icon:'👥', couleur:'strawberry', titre:'Référents COPIL', profils:COPIL,
+    texte:cls=>SUIVI.includes(cls) ? 'Associer les référents IGÉSR aux actions suivies en COPIL.'
+      : cls==='Referent_IGESR' ? 'Les actions suivies en COPIL : consultez-les et inscrivez-vous comme référent.'
+      : 'Les actions suivies en COPIL et leurs référents IGÉSR, en consultation.' },
+  { nom:/indisponibilit/i, page:28, icon:'🚫', couleur:'lilas', titre:'Indisponibilités IGÉSR', profils:SUIVI,
+    texte:cls=>'Les périodes où l’IGÉSR ne peut pas tenir de COPIL' + (cls==='Chefferie' ? ', à tenir à jour.' : ', en consultation.') },
+  { widget:'widget-bilan-annuel.html', page:41, icon:'📊', couleur:'turquoise', titre:'Bilan annuel', profils:SUIVI,
+    texte:()=>'Les totaux de l’année, le détail par dispositif et l’export.' },
+  { widget:'widget-recueil-arbitrage.html', page:34, icon:'🗳️', couleur:'peach', titre:'Arbitrage', droit:'Visualiser',
+    texte:(cls,d)=>'Les propositions du recueil des besoins : ' + (d.Verser ? 'consolider, instruire et verser au catalogue.'
+      : d.Instruire ? 'consolider et instruire celles de votre périmètre.' : d.Consolider ? 'consultation et consolidation.' : 'consultation.') },
+  { widget:'widget-import-propositions.html', page:40, icon:'📥', couleur:'strawberry', titre:'Import Excel', droit:'Importer',
+    texte:()=>'Créer plusieurs propositions à partir d’un fichier Excel.' },
+  { widget:'widget-dgrh-export.html', page:36, icon:'📤', couleur:'lilas', titre:'Export DGRH', profils:['Chefferie','DGRH'],
+    texte:()=>'Produire un fichier Excel des propositions déposées.' },
+];
+
+// Dépôt des propositions : la carte s'affiche jusqu'au 31 janvier 2027 inclus (heure du poste).
+// La masquer ne ferme pas le formulaire : pour cela, le dépublier dans Grist.
+const FIN_DEPOT = new Date(2027, 1, 1);   // 1er février à 0 h
+function depotOuvert(maintenant){ return maintenant < FIN_DEPOT; }
+// Seul un formulaire du serveur Grist de l'État est accepté.
+function lienValide(v){ try { const u = new URL(String(v||'').trim()); return u.protocol==='https:' && u.hostname==='grist.numerique.gouv.fr' && u.pathname.includes('/forms/') ? u.href : ''; } catch(e) { return ''; } }
+async function lienEnregistre(){ try { return await grist.getOption('lienDepot'); } catch(e) { return ''; } }
+
+function afficherDepot(lien, proprietaire){
+  const ouvert = depotOuvert(new Date()), url = lienValide(lien);
+  document.getElementById('depot').innerHTML = ouvert && url
+    ? `<a class="card depot" href="${esc(url)}" target="_blank" rel="noopener"><span class="icon">📝</span><h2>Déposer une proposition d’action</h2><p>Recueil des besoins pour le PNF 2027-2028. Formulaire accessible depuis cette page jusqu’au 31 janvier 2027.</p><span class="go">Ouvrir le formulaire ↗</span></a>`
+    : '';
+  document.getElementById('reglage').hidden = !proprietaire;
+  if(!proprietaire) return;
+  const champ = document.getElementById('lien-depot');
+  if(document.activeElement !== champ) champ.value = lien || '';
+  document.getElementById('lien-etat').textContent = !ouvert ? 'La carte n’est plus affichée depuis le 1er février 2027.'
+    : url ? 'La carte est affichée à toutes les personnes qui ouvrent cette page.' : 'Aucun lien valide : la carte n’est pas affichée.';
+}
+async function appliquerLien(){
+  const v = document.getElementById('lien-depot').value.trim(), etat = document.getElementById('lien-etat');
+  if(v && !lienValide(v)){ etat.textContent = 'Ce n’est pas un lien de formulaire de grist.numerique.gouv.fr.'; return; }
+  await grist.setOption('lienDepot', v);
+  afficherDepot(v, true);
+  etat.textContent += ' Cliquez sur « Enregistrer » au-dessus de la page pour conserver ce réglage.';
+}
+
+function esc(v){ return String(v??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toRows(t){ if(!t||!t.id) return []; const cols=Object.keys(t); return t.id.map((_,i)=>Object.fromEntries(cols.map(c=>[c,t[c][i]]))); }
+async function fetchSafe(name){ try { return toRows(await grist.docApi.fetchTable(name)); } catch(e) { console.warn('[accueil] table inaccessible :', name, e); return []; } }
+
+// Un compte qui lit toute la table des utilisateurs est la chefferie (ou un propriétaire, qui lit les mêmes données) :
+// il a la version Chefferie. Les autres comptes ne lisent que leur propre ligne.
+async function profil(){
+  const rows = await fetchSafe('Utilisateurs');
+  if(rows.length > 1) return 'Chefferie';
+  const r = rows[0] || {};
+  return PROFILS.includes(r.ClasseNom) ? r.ClasseNom : 'Public';
+}
+
+// Droits de la classe sur le recueil des besoins (mêmes règles que les vues Arbitrage et Import Excel).
+async function droitsRecueil(cls){
+  const [droits, classes] = await Promise.all([fetchSafe('Droits_arbitrage'), fetchSafe('Classe')]);
+  if(!droits.length || !classes.length) return DROITS_DEFAUT[cls] || {};
+  const c = classes.find(x=>x.Type===cls), d = (c && droits.find(x=>x.Profil===c.id)) || {};
+  return { ...d, Importer: d.Importer===true || d.Importer_tout===true };
+}
+
+// Pages du document : retrouvées par le widget qu'elles affichent (elles peuvent être renommées ou déplacées).
+async function pagesDuDocument(){
+  const [sections, views] = await Promise.all([fetchSafe('_grist_Views_section'), fetchSafe('_grist_Views')]);
+  const noms = Object.fromEntries(views.map(v=>[v.id, v.name]));
+  const out = {};
+  VUES.forEach(vue=>{
+    const s = vue.widget && sections.find(x=>x.parentId && String(x.options||'').includes(vue.widget));
+    const v = vue.nom && views.find(x=>vue.nom.test(String(x.name||'')));   // page Grist native, sans widget
+    const id = s ? s.parentId : v ? v.id : vue.page;
+    out[vue.titre] = { id, nom: noms[id] || vue.titre };
+  });
+  return out;
+}
+
+// Adresse du document, déduite à l'exécution (aucune adresse écrite dans ce dépôt public).
+async function adresseDocument(){
+  try {
+    const { baseUrl } = await grist.docApi.getAccessToken({ readOnly:true });
+    return baseUrl.includes('/api/docs/') ? baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+  } catch(e) { console.warn('[accueil] adresse du document indisponible :', e); return ''; }
+}
+
+async function loadData(){
+  const [moi, pages, doc, lien] = await Promise.all([profil(), pagesDuDocument(), adresseDocument(), lienEnregistre()]);
+  afficherDepot(lien, moi==='Chefferie');
+  const cls = moi, droits = await droitsRecueil(cls);
+  document.getElementById('kicker').textContent = 'Pilotage PNF · ' + LIBELLES[cls];
+  const vues = VUES.filter(v=>v.droit ? droits[v.droit]===true : v.profils.includes(cls));
+  document.getElementById('cards').classList.toggle('dense', vues.length > 4);
+  document.getElementById('cards').innerHTML = vues.map(v=>{
+    const p = pages[v.titre];
+    const contenu = `<span class="icon">${v.icon}</span><h2>${esc(v.titre)}</h2><p>${esc(v.texte(cls, droits))}</p>`;
+    return doc
+      ? `<a class="card ${v.couleur}" href="${esc(doc+'/p/'+p.id)}" target="_top">${contenu}<span class="go">Ouvrir →</span></a>`
+      : `<div class="card ${v.couleur}">${contenu}<span class="nolink">Page « ${esc(p.nom)} » du menu de gauche</span></div>`;
+  }).join('');
+}
+
+grist.ready({ requiredAccess:'full', columns:[] });
+grist.onRecords(()=>loadData());
+grist.onOptions(()=>loadData());
+document.getElementById('lien-ok').addEventListener('click', appliquerLien);
+</script>
+</body>
+</html>
