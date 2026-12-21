@@ -7,7 +7,8 @@
 <!-- Version v1 : page d'accueil qui dirige vers les vues, avec des cartes adaptées au profil (Public, Doyen, Référent IGÉSR) -->
 <!-- Version v2 : carte « Déposer une proposition » jusqu'au 31 janvier 2027 inclus ; le lien du formulaire est un réglage du widget dans le document Grist, pas dans ce dépôt public -->
 <!-- Version v3 : versions « Chefferie du bureau de la formation » et « Chargées et chargés d'études du bureau de la formation », avec les cartes de leurs vues -->
-<!-- Version v4 : versions DGRH, DS et DJEPVA ; les cartes Arbitrage et Import Excel suivent la matrice des droits (table « Droits_arbitrage ») -->
+<!-- Version v5 : carte « Export DGRH » renommée « Export ».
+     Version v4 : versions DGRH, DS et DJEPVA ; les cartes Arbitrage et Import Excel suivent la matrice des droits (table « Droits_arbitrage ») -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -70,7 +71,7 @@ a.card:hover, a.card:focus-visible { transform:translateY(-2px); box-shadow:0 8p
 </main>
 
 <script>
-console.info('[widget-accueil] v4 chargé');
+console.info('[widget-accueil] v5 chargé');
 const CONSULTATION = ['Doyen','Referent_IGESR'];
 const SUIVI = ['Responsable_suivi','Chefferie'];
 const DIRECTIONS = ['DGRH','DS','DJEPVA'];
@@ -115,7 +116,7 @@ const VUES = [
       : d.Instruire ? 'consolider et instruire celles de votre périmètre.' : d.Consolider ? 'consultation et consolidation.' : 'consultation.') },
   { widget:'widget-import-propositions.html', page:40, icon:'📥', couleur:'strawberry', titre:'Import Excel', droit:'Importer',
     texte:()=>'Créer plusieurs propositions à partir d’un fichier Excel.' },
-  { widget:'widget-dgrh-export.html', page:36, icon:'📤', couleur:'lilas', titre:'Export DGRH', profils:['Chefferie','DGRH'],
+  { widget:'widget-dgrh-export.html', page:36, icon:'📤', couleur:'lilas', titre:'Export', profils:['Chefferie','DGRH'],
     texte:()=>'Produire un fichier Excel des propositions déposées.' },
 ];
 
