@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import Excel des propositions PNF</title>
+<!-- Version v1.4 (21/12/2026) : une ligne qui correspond à une proposition déjà enregistrée (même titre, même structure porteuse, même année scolaire) n'est plus importable, même cochée : badge « Déjà enregistrée ». Le contrôle est refait juste avant l'écriture (deux imports simultanés, double clic). Un doublon à l'intérieur du fichier reste décoché mais cochable. -->
 <!-- Version v1.1 (17/12/2026) : le fichier est refusé en entier, sans lire aucune ligne, s'il ne respecte pas la structure du modèle (feuilles, colonnes, clés de la ligne 4, cellules hors modèle). Version v1 : import dans Propositions_PNF du modèle Excel de dépôt groupé (scripts/gen_modele_excel.py). Contrôle ligne par ligne, reconnaissance des publics, doublons, aperçu corrigeable, création seule. Droits : table Droits_arbitrage (Importer = structures du périmètre Perimetre_<profil> ; Importer_tout = toutes). Le classeur est lu dans le navigateur, sans bibliothèque externe. -->
 <!-- Version v1.3 (21/12/2026) : un champ obligatoire resté vide n'empêche plus l'import (signalé « Champs vides », la proposition est créée avec ces champs vides, à compléter dans l'Arbitrage). Restent bloquants : titre et structure porteuse vides, valeur hors liste, nombre ou adresse non valide, structure hors périmètre. -->
 <!-- Version v1.2 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
@@ -105,7 +106,7 @@ const SYNONYMES = {
   'coordonnateur mlds':'Coordonnateurs MLDS', 'referent defense':'Référents académiques défense', 'autre':'Autres'
 };
 
-let STRUCT = [], ACTIONS = [], MODALITES = [], FORMATS = [], PUBLICS = [], EXISTING = [], PARAMS = {};
+let ANNEES = [], STRUCT = [], ACTIONS = [], MODALITES = [], FORMATS = [], PUBLICS = [], EXISTING = [], PARAMS = {};
 let CHOICES = { ...CHOICES_DEFAUT }, REQUIRED = new Set(REQUIRED_DEFAUT);
 let ACCESS = null;                                 // { profil, tout }
 let FILE_NAME = '', ROWS = [], FILE_WARNINGS = [], WRITING = false, REPORT = null, FILE_ERROR = '', FILE_REFUS = [];
@@ -301,14 +302,20 @@ function checkRow(num, cells){
   return row;
 }
 
+const keyDup = (t, st) => `${st}|${norm(t)}`;
+/** Propositions déjà enregistrées pour l'année scolaire du recueil en cours (toutes si l'année n'est pas identifiable). */
+function existingKeys(){
+  const cible = ANNEES.find(a => a.libelle === PARAMS.annee_cible);
+  return new Map(EXISTING.filter(p => !cible || !refId(p.Annee_scolaire) || refId(p.Annee_scolaire) === cible.id)
+    .map(p => [keyDup(p.Titre, refId(p.Structure_porteuse)), p.id]));
+}
+const MSG_DEJA = n => `Déjà enregistrée : même titre et même structure que la proposition n° ${n}. Cette ligne ne peut pas être importée une seconde fois ; les corrections se font dans l'Arbitrage.`;
 function markDuplicates(){
-  const seen = new Map();
-  const key = (t, s) => `${s}|${norm(t)}`;
-  const base = new Map(EXISTING.map(p => [key(p.Titre, refId(p.Structure_porteuse)), p.id]));
+  const seen = new Map(), base = existingKeys();
   ROWS.forEach(r => {
-    if (!r.values.Titre) return;
-    const k = key(r.values.Titre, r.values.Structure_porteuse);
-    if (base.has(k)) r.duplicate = `Même titre et même structure que la proposition n° ${base.get(k)} déjà enregistrée.`;
+    if (!r.values.Titre || !r.values.Structure_porteuse) return;
+    const k = keyDup(r.values.Titre, r.values.Structure_porteuse);
+    if (base.has(k)) { r.deja = true; r.errors.push(MSG_DEJA(base.get(k))); }
     else if (seen.has(k)) r.duplicate = `Même titre et même structure que la ligne ${seen.get(k)} du fichier.`;
     else seen.set(k, r.num);
   });
@@ -360,6 +367,15 @@ async function doImport(){
   const rows = selection();
   if (!rows.length || !DATE_RECEPTION || DATE_RECEPTION > today()) return;
   WRITING = true; render();
+  try {                                         // nouveau contrôle juste avant d'écrire : un autre import a pu enregistrer ces propositions entre-temps
+    await loadExisting();
+    const base = existingKeys(), deja = rows.filter(r => base.has(keyDup(r.values.Titre, r.values.Structure_porteuse)));
+    if (deja.length) {
+      deja.forEach(r => { r.deja = true; r.selected = false; r.errors.push(MSG_DEJA(base.get(keyDup(r.values.Titre, r.values.Structure_porteuse)))); });
+      FILE_WARNINGS.push(`${deja.length} ligne(s) viennent d'être enregistrées par un autre import : rien n'a été créé. Relisez l'aperçu, puis relancez l'import.`);
+      WRITING = false; return render();
+    }
+  } catch (e) { console.error(e); FILE_ERROR = `Import interrompu, aucune ligne n'a été créée : vérification des doublons impossible (${e.message || e}).`; WRITING = false; return render(); }
   const stamp = Math.floor(Date.now() / 1000);
   const reception = Math.floor(new Date(DATE_RECEPTION + 'T12:00:00').getTime() / 1000);
   try {
@@ -394,7 +410,7 @@ function renderPublics(r, i){
 function renderRow(r, i){
   const bad = r.errors.length > 0;
   const check = r.publics.some(p => p.how === 'faute' || p.how === 'inconnu');
-  const badge = bad ? '<span class="badge err">Non importable</span>' : r.duplicate ? '<span class="badge warn">Doublon possible</span>' : check ? '<span class="badge warn">Public à vérifier</span>' : r.warnings.length ? '<span class="badge warn">Champs vides</span>' : '<span class="badge ok">Prête</span>';
+  const badge = r.deja ? '<span class="badge err">Déjà enregistrée</span>' : bad ? '<span class="badge err">Non importable</span>' : r.duplicate ? '<span class="badge warn">Doublon possible</span>' : check ? '<span class="badge warn">Public à vérifier</span>' : r.warnings.length ? '<span class="badge warn">Champs vides</span>' : '<span class="badge ok">Prête</span>';
   const noPublic = !bad && r.publics.length && !r.publics.some(p => p.id);
   const detail = Object.keys(LABELS).filter(k => !['Titre', 'Public_cible', 'Orientation_SD'].includes(k) && r.raw[k])
     .map(k => `<dt>${esc(LABELS[k])}</dt><dd>${esc(display(r, k))}</dd>`).join('')
@@ -504,6 +520,7 @@ async function start(){
     }
     if (!ACCESS) return refuse('Accès réservé');
     const [structs, actions, mods, formats, publics, params] = await Promise.all(['Structures', 'Actions_axes', 'Modalites', 'Formats', 'Publics', 'Parametres_recueil'].map(fetchRows));
+    try { ANNEES = await fetchRows('Annees'); } catch (e) { console.warn('[import] années illisibles : doublons contrôlés toutes années confondues', e); }
     STRUCT = structs; ACTIONS = actions; MODALITES = mods; FORMATS = formats; PUBLICS = publics; PARAMS = Object.fromEntries(params.map(r => [r.cle, r.valeur]));
     await loadColumns(); await loadExisting();
     if (!('DecompressionStream' in window)) return refuse('Navigateur trop ancien', 'La lecture des fichiers Excel demande un navigateur à jour.');
