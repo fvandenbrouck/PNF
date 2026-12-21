@@ -8,6 +8,10 @@
 <!-- Version v2 : carte « Déposer une proposition » jusqu'au 31 janvier 2027 inclus ; le lien du formulaire est un réglage du widget dans le document Grist, pas dans ce dépôt public -->
 <!-- Version v3 : versions « Chefferie du bureau de la formation » et « Chargées et chargés d'études du bureau de la formation », avec les cartes de leurs vues -->
 <!-- Version v6 : section « Tutoriels vidéo » (chefferie, responsables de suivi, propriétaires) ; les six liens sont un réglage du widget dans le document Grist, pas dans ce dépôt public -->
+<!-- Version v10 : les responsables de suivi ont la carte Import Excel (valeur de secours ; en service elle suit la colonne Importer de Droits_arbitrage) -->
+<!-- Version v9 : les vidéos ne sont plus décrites dans le widget : toutes viennent des lignes video_… de Parametres_recueil, triées par clé (video_00_…) ; description = « Titre | Synthèse | icône » ; ancien réglage liensVideos abandonné -->
+<!-- Version v8 : les tutoriels vidéo viennent des lignes video_… de Parametres_recueil (valeur = lien, description = « Titre | Synthèse ») : on ajoute une vidéo en ajoutant une ligne ; les six vidéos d'origine gardent leur titre et leur synthèse ; plus de champs vidéos dans les réglages de la page -->
+<!-- Version v7 : le lien du formulaire de dépôt et les six liens des vidéos sont enregistrés dans la table Parametres_recueil (lignes lien_depot, video_journal…), plus dans les options du widget (qui ne se conservaient pas) ; les options restent lues en repli -->
 <!-- Version v5 : carte « Export DGRH » renommée « Export ».
      Version v4 : versions DGRH, DS et DJEPVA ; les cartes Arbitrage et Import Excel suivent la matrice des droits (table « Droits_arbitrage ») -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
@@ -84,18 +88,16 @@ a.video:hover, a.video:focus-visible { transform:translateY(-2px); box-shadow:0 
   <section class="videos" id="videos" hidden></section>
   <details class="reglage" id="reglage" hidden>
     <summary>Réglages de la page (propriétaire du document)</summary>
-    <label for="lien-depot">Lien du formulaire de dépôt. Seul un propriétaire du document peut l’enregistrer.</label>
+    <label for="lien-depot">Lien du formulaire de dépôt. Enregistré dans la table Parametres_recueil : seul un propriétaire du document peut le modifier.</label>
     <input id="lien-depot" type="url" placeholder="https://grist.numerique.gouv.fr/…/forms/…">
     <button id="lien-ok">Appliquer</button>
     <div id="lien-etat"></div>
-    <div id="champs-videos" style="margin-top:16px"></div>
-    <button id="videos-ok" type="button">Appliquer les liens des vidéos</button>
-    <div id="videos-etat"></div>
+    <p style="margin-top:14px">Les liens des tutoriels vidéo se renseignent dans la table <b>Parametres_recueil</b> : une ligne <code>video_…</code> par vidéo, avec le lien dans la colonne « valeur » et « Titre | Synthèse | icône » dans la colonne « description ». Les vidéos sont classées par clé (<code>video_00_…</code>, <code>video_01_…</code>) ; une valeur vide masque la vidéo.</p>
   </details>
 </main>
 
 <script>
-console.info('[widget-accueil] v6 chargé');
+console.info('[widget-accueil] v10 chargé');
 const CONSULTATION = ['Doyen','Referent_IGESR'];
 const SUIVI = ['Responsable_suivi','Chefferie'];
 const DIRECTIONS = ['DGRH','DS','DJEPVA'];
@@ -108,26 +110,12 @@ const LIBELLES = { Public:'Consultation', Doyen:'Doyen · consultation', Referen
 // Droits sur le recueil si la table « Droits_arbitrage » n'est pas lisible.
 const DROITS_DEFAUT = {
   Chefferie:{ Visualiser:true, Consolider:true, Instruire:true, Verser:true, Importer:true },
-  Responsable_suivi:{ Visualiser:true, Consolider:true },
+  Responsable_suivi:{ Visualiser:true, Consolider:true, Importer:true },
   DGRH:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true },
   DS:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true },
   DJEPVA:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true } };
 
-// Tutoriels vidéo (fichiers du dossier Wiki_PNF_videos de Fichiers). Les liens ne sont pas écrits ici : ils sont un réglage du widget.
-const VIDEOS = [
-  { id:'journal', num:'01', icon:'📓', couleur:'turquoise', titre:'Saisir une entrée de journal',
-    texte:'Consigner un compte-rendu, une décision ou une échéance dans le journal de bord d’une action, avec son statut de suivi.' },
-  { id:'copil', num:'02', icon:'📆', couleur:'lilas', titre:'Programmer un COPIL',
-    texte:'Fixer la date d’un comité de pilotage depuis le journal de bord ; il apparaît aussitôt dans le calendrier des COPIL.' },
-  { id:'sessions', num:'03', icon:'📅', couleur:'peach', titre:'Saisir les sessions',
-    texte:'Ajouter les sessions d’une action, valider les dates confirmées, puis renseigner inscrits et présents après la session.' },
-  { id:'bilan', num:'04', icon:'✅', couleur:'strawberry', titre:'Saisir le bilan et clôturer',
-    texte:'Compléter le bilan d’une action, vérifier qu’il est complet, puis la clôturer.' },
-  { id:'prise', num:'05', icon:'🔎', couleur:'turquoise', titre:'Retrouver et prendre en charge une action',
-    texte:'Filtrer le journal de bord pour retrouver ses actions, puis se désigner responsable de suivi d’une nouvelle action.' },
-  { id:'annuel', num:'06', icon:'📊', couleur:'lilas', titre:'Consulter le bilan annuel',
-    texte:'Lire les totaux de l’année et le détail par dispositif, puis exporter le tout en Excel.' },
-];
+// Tutoriels vidéo : décrits dans la table Parametres_recueil (lignes video_…), visibles par la chefferie et les responsables de suivi.
 const PROFILS_VIDEOS = ['Chefferie','Responsable_suivi'];   // le propriétaire du document a la version Chefferie
 
 // Une carte par vue, dans l'ordre d'affichage. « widget » (ou « nom ») sert à retrouver la page Grist ; « page » est l'identifiant de secours.
@@ -167,7 +155,38 @@ const FIN_DEPOT = new Date(2027, 1, 1);   // 1er février à 0 h
 function depotOuvert(maintenant){ return maintenant < FIN_DEPOT; }
 // Seul un formulaire du serveur Grist de l'État est accepté.
 function lienValide(v){ try { const u = new URL(String(v||'').trim()); return u.protocol==='https:' && u.hostname==='grist.numerique.gouv.fr' && u.pathname.includes('/forms/') ? u.href : ''; } catch(e) { return ''; } }
-async function lienEnregistre(){ try { return await grist.getOption('lienDepot'); } catch(e) { return ''; } }
+async function lienEnregistre(){ try { return await grist.getOption('lienDepot'); } catch(e) { return ''; } }   // ancien réglage du widget, lu en repli
+
+// Les liens sont des lignes de la table Parametres_recueil (cle / valeur / description), modifiable par les propriétaires.
+const TABLE_PARAMS = 'Parametres_recueil', CLE_DEPOT = 'lien_depot';
+let LIGNES_PARAMS = {};   // cle -> numéro de ligne
+const COULEURS = ['turquoise','lilas','peach','strawberry'];
+async function lireParametres(){
+  const rows = await fetchSafe(TABLE_PARAMS);
+  LIGNES_PARAMS = Object.fromEntries(rows.map(r=>[r.cle, r.id]));
+  const val = Object.fromEntries(rows.map(r=>[r.cle, String(r.valeur||'').trim()]));
+  const optDepot = await lienEnregistre();
+  // Vidéos : toutes les lignes video_… de la table, dans l'ordre des clés (video_00_…, video_01_…).
+  // description = « Titre | Synthèse | icône » (synthèse et icône facultatives) ; le numéro est celui qui suit « video_ » dans la clé.
+  const videos = rows.filter(r=>String(r.cle||'').startsWith('video_')).sort((a,b)=>String(a.cle).localeCompare(String(b.cle), 'fr', { numeric:true }))
+    .map((r,i)=>{
+      const [titre, texte, icon] = String(r.description||'').split('|').map(x=>x.trim());
+      const num = (/^video_(\d+)/.exec(r.cle)||[])[1];
+      return { id: r.cle, num: num!==undefined ? num.padStart(2,'0') : String(i+1).padStart(2,'0'), icon: icon || '🎬', couleur: COULEURS[i % COULEURS.length],
+        titre: titre || String(r.cle).slice(6).replace(/_/g,' '), texte: texte || '', lien: String(r.valeur||'').trim() };
+    });
+  return { depot: val[CLE_DEPOT] || optDepot || '', videos };
+}
+async function ecrireParametres(valeurs){   // valeurs : { cle: { valeur, description } }
+  const actions = [];
+  Object.entries(valeurs).forEach(([cle, p])=>{
+    const id = LIGNES_PARAMS[cle];
+    if(id) actions.push(['UpdateRecord', TABLE_PARAMS, id, { valeur: p.valeur }]);
+    else if(p.valeur) actions.push(['AddRecord', TABLE_PARAMS, null, { cle, valeur: p.valeur, description: p.description }]);
+  });
+  if(actions.length) await grist.docApi.applyUserActions(actions);
+}
+const REFUS_ECRITURE = 'Enregistrement refusé : seul un propriétaire du document peut modifier la table Parametres_recueil.';
 
 function afficherDepot(lien, proprietaire){
   const ouvert = depotOuvert(new Date()), url = lienValide(lien);
@@ -177,16 +196,19 @@ function afficherDepot(lien, proprietaire){
   document.getElementById('reglage').hidden = !proprietaire;
   if(!proprietaire) return;
   const champ = document.getElementById('lien-depot');
-  if(document.activeElement !== champ) champ.value = lien || '';
+  if(document.activeElement !== champ && !champ.dataset.saisi) champ.value = lien || '';   // une saisie non enregistrée n’est jamais écrasée
   document.getElementById('lien-etat').textContent = !ouvert ? 'La carte n’est plus affichée depuis le 1er février 2027.'
     : url ? 'La carte est affichée à toutes les personnes qui ouvrent cette page.' : 'Aucun lien valide : la carte n’est pas affichée.';
 }
 async function appliquerLien(){
   const v = document.getElementById('lien-depot').value.trim(), etat = document.getElementById('lien-etat');
   if(v && !lienValide(v)){ etat.textContent = 'Ce n’est pas un lien de formulaire de grist.numerique.gouv.fr.'; return; }
-  await grist.setOption('lienDepot', v);
-  afficherDepot(v, true);
-  etat.textContent += ' Cliquez sur « Enregistrer » au-dessus de la page pour conserver ce réglage.';
+  try { await ecrireParametres({ [CLE_DEPOT]: { valeur: v, description: 'Lien du formulaire de dépôt des propositions (carte de la page d’accueil, jusqu’au 31/01/2027 inclus).' } }); }
+  catch(e) { console.warn('[accueil] écriture refusée :', e); etat.textContent = REFUS_ECRITURE; return; }
+  const p = await lireParametres();
+  delete document.getElementById('lien-depot').dataset.saisi;
+  afficherDepot(p.depot, true);
+  etat.textContent += ' Enregistré dans la table Parametres_recueil.';
 }
 
 function esc(v){ return String(v??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -195,35 +217,17 @@ async function fetchSafe(name){ try { return toRows(await grist.docApi.fetchTabl
 
 // Seul un lien du serveur de fichiers de l'État est accepté.
 function lienVideoValide(v){ try { const u = new URL(String(v||'').trim()); return u.protocol==='https:' && u.hostname==='fichiers.numerique.gouv.fr' ? u.href : ''; } catch(e) { return ''; } }
-async function liensEnregistres(){ try { return (await grist.getOption('liensVideos')) || {}; } catch(e) { return {}; } }
 
-function afficherVideos(liens, cls){
+function afficherVideos(videos, cls){
   const zone = document.getElementById('videos');
-  const vues = VIDEOS.filter(v=>lienVideoValide(liens[v.id]));
+  const vues = videos.filter(v=>lienVideoValide(v.lien));
   if(!PROFILS_VIDEOS.includes(cls) || !vues.length){ zone.hidden = true; zone.innerHTML = ''; return; }
   zone.hidden = false;
   zone.innerHTML = `<h3>Tutoriels vidéo</h3><p class="sous">Des démonstrations courtes des gestes du quotidien. Un clic ouvre la vidéo dans un nouvel onglet (connexion à Fichiers possible).</p>`
-    + `<div class="vgrid">` + vues.map(v=>`<a class="video" href="${esc(lienVideoValide(liens[v.id]))}" target="_blank" rel="noopener">`
+    + `<div class="vgrid">` + vues.map(v=>`<a class="video" href="${esc(lienVideoValide(v.lien))}" target="_blank" rel="noopener">`
       + `<div class="vignette ${v.couleur}"><span class="num">${v.num}</span><span class="pic">${v.icon}</span><span class="play">▶</span></div>`
-      + `<div class="corps"><h4>${esc(v.titre)}</h4><p>${esc(v.texte)}</p><span class="go">Voir la vidéo ↗</span></div></a>`).join('') + `</div>`
+      + `<div class="corps"><h4>${esc(v.titre)}</h4>${v.texte ? `<p>${esc(v.texte)}</p>` : ''}<span class="go">Voir la vidéo ↗</span></div></a>`).join('') + `</div>`
     + `<p class="muet">Vidéos sans bande son.</p>`;
-}
-function champsVideos(liens){
-  const zone = document.getElementById('champs-videos');
-  if(zone.children.length) return;   // ne pas écraser une saisie en cours
-  zone.innerHTML = '<label>Liens des tutoriels vidéo (lien de partage de chaque vidéo, sur fichiers.numerique.gouv.fr)</label>'
-    + VIDEOS.map(v=>`<input type="url" data-video="${v.id}" placeholder="${v.num} · ${esc(v.titre)}" value="${esc(liens[v.id]||'')}" aria-label="${esc(v.titre)}">`).join('');
-}
-async function appliquerVideos(){
-  const etat = document.getElementById('videos-etat'), liens = {}, refus = [];
-  document.querySelectorAll('#champs-videos input').forEach(i=>{
-    const v = i.value.trim(); if(!v) return;
-    const ok = lienVideoValide(v); if(ok) liens[i.dataset.video] = ok; else refus.push(i.getAttribute('aria-label'));
-  });
-  if(refus.length){ etat.textContent = 'Lien refusé (il doit venir de fichiers.numerique.gouv.fr) : ' + refus.join(' · '); return; }
-  await grist.setOption('liensVideos', liens);
-  afficherVideos(liens, 'Chefferie');
-  etat.textContent = Object.keys(liens).length + ' vidéo(s) enregistrée(s) dans le réglage. Cliquez sur « Enregistrer » au-dessus de la page pour le conserver.';
 }
 
 // Un compte qui lit toute la table des utilisateurs est la chefferie (ou un propriétaire, qui lit les mêmes données) :
@@ -266,9 +270,9 @@ async function adresseDocument(){
 }
 
 async function loadData(){
-  const [moi, pages, doc, lien, liensV] = await Promise.all([profil(), pagesDuDocument(), adresseDocument(), lienEnregistre(), liensEnregistres()]);
+  const [moi, pages, doc, params] = await Promise.all([profil(), pagesDuDocument(), adresseDocument(), lireParametres()]);
+  const lien = params.depot, liensV = params.videos;
   afficherDepot(lien, moi==='Chefferie');
-  if(moi==='Chefferie') champsVideos(liensV);
   afficherVideos(liensV, moi);
   const cls = moi, droits = await droitsRecueil(cls);
   document.getElementById('kicker').textContent = 'Pilotage PNF · ' + LIBELLES[cls];
@@ -286,8 +290,8 @@ async function loadData(){
 grist.ready({ requiredAccess:'full', columns:[] });
 grist.onRecords(()=>loadData());
 grist.onOptions(()=>loadData());
+document.getElementById('lien-depot').addEventListener('input', e=>{ e.target.dataset.saisi = '1'; });
 document.getElementById('lien-ok').addEventListener('click', appliquerLien);
-document.getElementById('videos-ok').addEventListener('click', appliquerVideos);
 </script>
 </body>
 </html>
