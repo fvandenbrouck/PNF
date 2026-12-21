@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import Excel des propositions PNF</title>
 <!-- Version v1.1 (17/12/2026) : le fichier est refusé en entier, sans lire aucune ligne, s'il ne respecte pas la structure du modèle (feuilles, colonnes, clés de la ligne 4, cellules hors modèle). Version v1 : import dans Propositions_PNF du modèle Excel de dépôt groupé (scripts/gen_modele_excel.py). Contrôle ligne par ligne, reconnaissance des publics, doublons, aperçu corrigeable, création seule. Droits : table Droits_arbitrage (Importer = structures du périmètre Perimetre_<profil> ; Importer_tout = toutes). Le classeur est lu dans le navigateur, sans bibliothèque externe. -->
+<!-- Version v1.3 (21/12/2026) : un champ obligatoire resté vide n'empêche plus l'import (signalé « Champs vides », la proposition est créée avec ces champs vides, à compléter dans l'Arbitrage). Restent bloquants : titre et structure porteuse vides, valeur hors liste, nombre ou adresse non valide, structure hors périmètre. -->
+<!-- Version v1.2 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -82,6 +84,8 @@ const sameKey = (a, b) => a === b || (a.startsWith(ORI) && b.startsWith(ORI) && 
 const keyLabel = k => k.startsWith(ORI) ? `orientation « ${k.slice(ORI.length)} »` : (LABELS[k] || k);
 const colLetter = n => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 class RefusModele extends Error { constructor(problems){ super('Fichier non conforme au modèle'); this.problems = problems; } }
+// Seuls ces champs doivent être remplis pour qu'une ligne soit importable : le titre identifie la proposition, la structure sert au contrôle du périmètre.
+const BLOQUANTS = ['Titre', 'Structure_porteuse'];
 const TEXT_KEYS = ['Email_contact','Titre','Objectifs','Contexte','Lieu','Public_autre'];
 const REF_KEYS = { Structure_porteuse:1, Action_SD:1, Modalite:1, Format:1 };
 const CHOICE_KEYS = ['Action_pluriannuelle',REPORT_KEY,'Periode','Articulation_parcours','Arr_besoins','Arr_prerequis','Arr_apports','Arr_activite','Arr_acquis','Arr_programme'];
@@ -260,7 +264,7 @@ function checkRow(num, cells){
   for (const key of Object.keys(LABELS)) {
     if (key === 'Orientation_SD') continue;
     const text = cells[key] || '';
-    if (!text) { if (REQUIRED.has(key)) err(key, 'réponse obligatoire manquante.'); continue; }
+    if (!text) { if (BLOQUANTS.includes(key)) err(key, 'réponse obligatoire manquante.'); else if (REQUIRED.has(key)) row.warnings.push(LABELS[key] || key); continue; }
     if (TEXT_KEYS.includes(key)) {
       row.values[key] = text;
       if (key === 'Email_contact' && !/^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(text)) err(key, `adresse non valide (« ${text} »).`);
@@ -274,7 +278,7 @@ function checkRow(num, cells){
       if (found === undefined) err(key, `valeur hors liste (« ${text} »).`); else row.values[key] = found;
     } else if (key === 'Public_cible') {
       text.split(/[;\n]/).map(t => t.trim()).filter(Boolean).forEach(token => { const m = matchPublic(token); row.publics.push({ token, id: m.id, how: m.how }); });
-      if (!row.publics.length && REQUIRED.has(key)) err(key, 'réponse obligatoire manquante.');
+      if (!row.publics.length && REQUIRED.has(key)) row.warnings.push(LABELS[key] || key);
     } else {                                    // nombres
       const clean = text.replace(/\s/g, '').replace(',', '.').replace(key === 'Duree_heures' ? /(h|heures?)$/i : /$^/, '');
       const n = /^\d+(\.\d+)?$/.test(clean) ? Number(clean) : NaN;
@@ -390,7 +394,7 @@ function renderPublics(r, i){
 function renderRow(r, i){
   const bad = r.errors.length > 0;
   const check = r.publics.some(p => p.how === 'faute' || p.how === 'inconnu');
-  const badge = bad ? '<span class="badge err">Non importable</span>' : r.duplicate ? '<span class="badge warn">Doublon possible</span>' : check ? '<span class="badge warn">Public à vérifier</span>' : '<span class="badge ok">Prête</span>';
+  const badge = bad ? '<span class="badge err">Non importable</span>' : r.duplicate ? '<span class="badge warn">Doublon possible</span>' : check ? '<span class="badge warn">Public à vérifier</span>' : r.warnings.length ? '<span class="badge warn">Champs vides</span>' : '<span class="badge ok">Prête</span>';
   const noPublic = !bad && r.publics.length && !r.publics.some(p => p.id);
   const detail = Object.keys(LABELS).filter(k => !['Titre', 'Public_cible', 'Orientation_SD'].includes(k) && r.raw[k])
     .map(k => `<dt>${esc(LABELS[k])}</dt><dd>${esc(display(r, k))}</dd>`).join('')
@@ -400,6 +404,7 @@ function renderRow(r, i){
       <div style="min-width:0"><span class="line-title">Ligne ${r.num} · ${esc(r.values.Titre || r.raw.Titre || '(sans titre)')}</span>${badge}
       <div class="muted">${esc(r.struct?.code || r.raw.Structure_porteuse || 'Structure non renseignée')}</div></div></div>
     ${bad ? `<div class="msg err"><ul>${r.errors.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
+    ${!bad && r.warnings.length ? `<div class="msg warn">Champs obligatoires restés vides, à compléter dans l'Arbitrage : ${esc(r.warnings.join(' ; '))}.</div>` : ''}
     ${r.duplicate ? `<div class="msg warn">${esc(r.duplicate)} Cochez la ligne pour l'importer quand même.</div>` : ''}
     ${noPublic ? '<div class="msg err">Aucun public retenu : choisissez-en au moins un.</div>' : ''}
     ${renderPublics(r, i)}
@@ -412,7 +417,7 @@ function render(){
   const scope = ACCESS.tout ? 'toutes les structures' : `les structures du périmètre ${ACCESS.profil}`;
   let html = `<div class="panel"><h2>Importer des propositions depuis Excel</h2>
     <p>Déposez le modèle de dépôt groupé rempli par un porteur. Rien n'est écrit avant que vous ayez confirmé. Vous pouvez importer pour <b>${esc(scope)}</b>.</p>
-    <p class="muted">L'import crée de nouvelles propositions et ne modifie aucune proposition existante : les corrections se font dans l'Arbitrage.</p>
+    <p class="muted">L'import crée de nouvelles propositions et ne modifie aucune proposition existante : les corrections se font dans l'Arbitrage. Un champ obligatoire laissé vide n'empêche pas l'import : il apparaîtra vide dans l'Arbitrage (seuls le titre et la structure porteuse sont indispensables).</p>
     <div class="row">
       <div class="fld"><label for="date">Date de réception du fichier</label><input type="date" id="date" max="${today()}" value="${esc(DATE_RECEPTION)}" ${WRITING ? 'disabled' : ''}></div>
       <div class="fld"><label for="file">Fichier Excel (.xlsx)</label><input type="file" id="file" accept=".xlsx" ${WRITING ? 'disabled' : ''}></div>
@@ -434,11 +439,11 @@ function render(){
   page.innerHTML = html;
   page.querySelectorAll('.line').forEach((el, i) => { if (open.has(i)) el.querySelector('details').open = true; });
 
-  const n = selection().length, bad = ROWS.filter(r => r.errors.length).length;
+  const n = selection().length, bad = ROWS.filter(r => r.errors.length).length, vides = ROWS.filter(r => !r.errors.length && r.warnings.length).length;
   const dateOk = DATE_RECEPTION && DATE_RECEPTION <= today();
   actions.hidden = !ROWS.length;
   actions.innerHTML = ROWS.length ? `<button class="primary" id="go" ${!n || !dateOk || WRITING ? 'disabled' : ''}>${WRITING ? 'Import en cours…' : `Importer ${n} proposition(s)`}</button>
-    <span class="muted">${ROWS.length} ligne(s) lue(s), ${bad} non importable(s)${!dateOk ? ' · <b>saisissez la date de réception</b>' : ''}</span>` : '';
+    <span class="muted">${ROWS.length} ligne(s) lue(s), ${bad} non importable(s)${vides ? `, ${vides} avec des champs vides` : ''}${!dateOk ? ' · <b>saisissez la date de réception</b>' : ''}</span>` : '';
 
   page.querySelector('#date').onchange = e => { DATE_RECEPTION = e.target.value; render(); };
   page.querySelector('#file').onchange = e => { const f = e.target.files[0]; if (f) handleFile(f); };
@@ -506,7 +511,28 @@ async function start(){
     render();
   } catch (e) { console.error(e); refuse('Erreur de chargement', e.message || String(e)); }
 }
+// ── Bouton « Accueil » (même code dans chaque widget) : renvoie vers la page d'accueil du document ──
+async function boutonAccueil(){
+  try {
+    const [secs, jeton] = await Promise.all([grist.docApi.fetchTable('_grist_Views_section'), grist.docApi.getAccessToken({ readOnly:true })]);
+    const i = (secs.options||[]).findIndex(o=>String(o||'').includes('widget-accueil'));   // la page est retrouvée par son widget
+    const page = i>=0 ? secs.parentId[i] : 42;
+    const doc = String(jeton.baseUrl||'').includes('/api/docs/') ? jeton.baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+    if(!doc) return;
+    const st = document.createElement('style');
+    st.textContent = ".pnf-accueil{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font:700 12px 'DM Sans',sans-serif;color:var(--navy,#1B3A6B);background:var(--navy-l,#e8edf5);border:1px solid var(--border,#E0D8CC);border-radius:8px;padding:7px 11px;text-decoration:none;white-space:nowrap}.pnf-accueil:hover{background:var(--navy,#1B3A6B);color:#fff}.pnf-barre{background:#fff;border-bottom:1px solid var(--border,#E0D8CC);padding:8px 12px}";
+    document.head.appendChild(st);
+    const a = document.createElement('a');
+    a.className = 'pnf-accueil'; a.target = '_top'; a.href = doc + '/p/' + page;
+    a.title = "Retour à la page d'accueil"; a.textContent = '🏠 Accueil';
+    let barre = document.querySelector('.toolbar');
+    if(!barre){ barre = document.createElement('div'); barre.className = 'pnf-barre'; document.body.insertBefore(barre, document.body.firstChild); }
+    barre.insertBefore(a, barre.firstChild);
+  } catch(e) { console.warn('[accueil] bouton Accueil indisponible :', e); }
+}
+
 grist.ready({ requiredAccess:'full', columns:[] });
+boutonAccueil();
 grist.onRecords(() => start());
 setTimeout(start, 800);
 </script>
