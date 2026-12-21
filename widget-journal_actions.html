@@ -37,6 +37,7 @@
 <!-- Version v64 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) -->
 <!-- Version v66 : structure principale en tête et distinguée des structures associées (Actions_formation.id_structure_principale) ; plusieurs modalités pédagogiques affichées et filtrables -->
 <!-- Version v65 : onglet « Date des sessions » renommé « Sessions » ; jauge et inscrits GAIA saisis par session ; bilan de l'action calculé (9 indicateurs), COPIL comptés depuis le journal (bilan-calculs.js) -->
+<!-- Version v67 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
@@ -448,7 +449,7 @@ html, body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(-
 </div>
 
 <script>
-console.info('[widget-journal-actions] v66 structure principale et modalités pédagogiques multiples chargées');
+console.info('[widget-journal-actions] v67 structure principale et modalités pédagogiques multiples chargées');
 let ALL = [], FILTERED = [], CURRENT_ACTION = null, selectedId = null, EDITING_JOURNAL_ID = null;
 let CONTACT_ROWS = [], CONTACT_SUIVI_ROWS = [], CHEFFERIE_ROWS = [], LIEU_ROWS = [], MODALITEX_ROWS = [], STATUS_ROWS = [], JOURNAL_ROWS = [], SESSION_ROWS = [], DATES_ROWS = [];
 let CONTACT_MAP = {}, CONTACT_ID_BY_LABEL = {}, CONTACT_ID_BY_NORM_LABEL = {}, CHEFFERIE_MAP = {}, CHEFFERIE_ID_BY_LABEL = {}, LIEU_MAP = {}, MODALITEX_MAP = {}, STATUS_MAP = {}, STATUS_ID_BY_LABEL = {};
@@ -1601,7 +1602,28 @@ async function resolvePerimeter(structRows){
 const inPerimLabel = l => !PERIM_LABELS || PERIM_LABELS.has(perimNorm(l));
 const inPerimId = id => !PERIM_IDS || PERIM_IDS.has(String(id));
 
+// ── Bouton « Accueil » (même code dans chaque widget) : renvoie vers la page d'accueil du document ──
+async function boutonAccueil(){
+  try {
+    const [secs, jeton] = await Promise.all([grist.docApi.fetchTable('_grist_Views_section'), grist.docApi.getAccessToken({ readOnly:true })]);
+    const i = (secs.options||[]).findIndex(o=>String(o||'').includes('widget-accueil'));   // la page est retrouvée par son widget
+    const page = i>=0 ? secs.parentId[i] : 42;
+    const doc = String(jeton.baseUrl||'').includes('/api/docs/') ? jeton.baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+    if(!doc) return;
+    const st = document.createElement('style');
+    st.textContent = ".pnf-accueil{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font:700 12px 'DM Sans',sans-serif;color:var(--navy,#1B3A6B);background:var(--navy-l,#e8edf5);border:1px solid var(--border,#E0D8CC);border-radius:8px;padding:7px 11px;text-decoration:none;white-space:nowrap}.pnf-accueil:hover{background:var(--navy,#1B3A6B);color:#fff}.pnf-barre{background:#fff;border-bottom:1px solid var(--border,#E0D8CC);padding:8px 12px}";
+    document.head.appendChild(st);
+    const a = document.createElement('a');
+    a.className = 'pnf-accueil'; a.target = '_top'; a.href = doc + '/p/' + page;
+    a.title = "Retour à la page d'accueil"; a.textContent = '🏠 Accueil';
+    let barre = document.querySelector('.toolbar');
+    if(!barre){ barre = document.createElement('div'); barre.className = 'pnf-barre'; document.body.insertBefore(barre, document.body.firstChild); }
+    barre.insertBefore(a, barre.firstChild);
+  } catch(e) { console.warn('[accueil] bouton Accueil indisponible :', e); }
+}
+
 grist.ready({requiredAccess:'full', columns:[]});
+boutonAccueil();
 grist.onRecords(loadData);
 grist.onRecord(record=>{ if(!record) return; selectedId=record.id; document.querySelectorAll('.card').forEach(el=>{ const match=+el.dataset.id===selectedId; el.classList.toggle('selected',match); if(match) el.scrollIntoView({behavior:'smooth',block:'nearest'}); }); });
 document.addEventListener('click', e=>{

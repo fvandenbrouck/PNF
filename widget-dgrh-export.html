@@ -10,6 +10,7 @@
 <!-- Version v1.5 : structure associée (colonne C_Structure_associee) dans les filtres et l'export ; plusieurs modalités pédagogiques consolidées (C_Format en liste de références), filtrables et exportées séparées par « ; » -->
 <!-- Version v1.4 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) (menu « Structure porteuse ») -->
 <!-- Version v1 : export Excel (.xlsx) des propositions d'actions de formation, avec filtres de lignes et choix des colonnes ; lecture seule, sans cotation ni instruction ; réservé à la DGRH, à la chefferie et aux propriétaires -->
+<!-- Version v1.6 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -142,7 +143,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.5 structure associée et modalités pédagogiques multiples chargées');
+console.info('[widget-dgrh-export] v1.6 structure associée et modalités pédagogiques multiples chargées');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -494,7 +495,28 @@ async function resolvePerimeter(structRows){
 const inPerimLabel = l => !PERIM_LABELS || PERIM_LABELS.has(perimNorm(l));
 const inPerimId = id => !PERIM_IDS || PERIM_IDS.has(String(id));
 
+// ── Bouton « Accueil » (même code dans chaque widget) : renvoie vers la page d'accueil du document ──
+async function boutonAccueil(){
+  try {
+    const [secs, jeton] = await Promise.all([grist.docApi.fetchTable('_grist_Views_section'), grist.docApi.getAccessToken({ readOnly:true })]);
+    const i = (secs.options||[]).findIndex(o=>String(o||'').includes('widget-accueil'));   // la page est retrouvée par son widget
+    const page = i>=0 ? secs.parentId[i] : 42;
+    const doc = String(jeton.baseUrl||'').includes('/api/docs/') ? jeton.baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+    if(!doc) return;
+    const st = document.createElement('style');
+    st.textContent = ".pnf-accueil{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font:700 12px 'DM Sans',sans-serif;color:var(--navy,#1B3A6B);background:var(--navy-l,#e8edf5);border:1px solid var(--border,#E0D8CC);border-radius:8px;padding:7px 11px;text-decoration:none;white-space:nowrap}.pnf-accueil:hover{background:var(--navy,#1B3A6B);color:#fff}.pnf-barre{background:#fff;border-bottom:1px solid var(--border,#E0D8CC);padding:8px 12px}";
+    document.head.appendChild(st);
+    const a = document.createElement('a');
+    a.className = 'pnf-accueil'; a.target = '_top'; a.href = doc + '/p/' + page;
+    a.title = "Retour à la page d'accueil"; a.textContent = '🏠 Accueil';
+    let barre = document.querySelector('.toolbar');
+    if(!barre){ barre = document.createElement('div'); barre.className = 'pnf-barre'; document.body.insertBefore(barre, document.body.firstChild); }
+    barre.insertBefore(a, barre.firstChild);
+  } catch(e) { console.warn('[accueil] bouton Accueil indisponible :', e); }
+}
+
 grist.ready({ requiredAccess:'full', columns:[] });
+boutonAccueil();
 let _started = false;
 grist.onRecords(() => { if (!_started) { _started = true; start(); } else if (ALLOWED) scheduleReload(); });
 // Grist n'appelle pas toujours onRecords pour une table vide : on démarre quand même, sans attendre.

@@ -15,6 +15,7 @@
 <!-- Version v9 : correctif — le statut de l'action est reconnu qu'onRecords fournisse l'identifiant ou le libellé affiché (les actions annulées, fusionnées ou reportées restaient dans les alertes) -->
 <!-- Version v10 : le bilan incomplet se contrôle sur les dates de session validées (table Dates_sessions, onglet « Date des sessions » du Journal de bord) : au moins une date validée, et le nombre de présents renseigné pour chaque date validée -->
 <!-- Version v11 : bilan incomplet contrôlé session par session (présents, jauge, inscrits GAIA) via bilan-calculs.js ; le nombre de COPIL n’est plus saisi ; la formule Grist AlerteData n’est plus lue -->
+<!-- Version v12 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
@@ -136,7 +137,7 @@ select option { color:var(--ink); background:var(--white); }
   </div>
 </div>
 <script>
-console.info('[widget-alertes] v11 bilan par session chargé');
+console.info('[widget-alertes] v12 bilan par session chargé');
 
 let ALL_ACTIONS = [], FILTERED = [], CURRENT_TAB = 'suivi', CURRENT_ACTION = null;
 let JOURNAL_ROWS = [], SESSION_ROWS = [], DATES_ROWS = [], CONTACT_ROWS = [], CHEFFERIE_ROWS = [];
@@ -446,7 +447,28 @@ async function loadData(records){
   finally{ showLoader(false); }
 }
 
+// ── Bouton « Accueil » (même code dans chaque widget) : renvoie vers la page d'accueil du document ──
+async function boutonAccueil(){
+  try {
+    const [secs, jeton] = await Promise.all([grist.docApi.fetchTable('_grist_Views_section'), grist.docApi.getAccessToken({ readOnly:true })]);
+    const i = (secs.options||[]).findIndex(o=>String(o||'').includes('widget-accueil'));   // la page est retrouvée par son widget
+    const page = i>=0 ? secs.parentId[i] : 42;
+    const doc = String(jeton.baseUrl||'').includes('/api/docs/') ? jeton.baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+    if(!doc) return;
+    const st = document.createElement('style');
+    st.textContent = ".pnf-accueil{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font:700 12px 'DM Sans',sans-serif;color:var(--navy,#1B3A6B);background:var(--navy-l,#e8edf5);border:1px solid var(--border,#E0D8CC);border-radius:8px;padding:7px 11px;text-decoration:none;white-space:nowrap}.pnf-accueil:hover{background:var(--navy,#1B3A6B);color:#fff}.pnf-barre{background:#fff;border-bottom:1px solid var(--border,#E0D8CC);padding:8px 12px}";
+    document.head.appendChild(st);
+    const a = document.createElement('a');
+    a.className = 'pnf-accueil'; a.target = '_top'; a.href = doc + '/p/' + page;
+    a.title = "Retour à la page d'accueil"; a.textContent = '🏠 Accueil';
+    let barre = document.querySelector('.toolbar');
+    if(!barre){ barre = document.createElement('div'); barre.className = 'pnf-barre'; document.body.insertBefore(barre, document.body.firstChild); }
+    barre.insertBefore(a, barre.firstChild);
+  } catch(e) { console.warn('[accueil] bouton Accueil indisponible :', e); }
+}
+
 grist.ready({requiredAccess:'full', columns:[]});
+boutonAccueil();
 grist.onRecords(loadData);
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
 </script>

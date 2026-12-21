@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Bilan annuel du PNF</title>
 <!-- Version v1 : bilan annuel (totaux, charge moyenne anonyme d'un responsable de suivi, détail par dispositif et par session), export Excel ; lecture seule ; Chefferie, Responsables de suivi et propriétaires -->
+<!-- Version v2 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <script src="bilan-calculs.js?v=1"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
@@ -63,7 +64,7 @@ tfoot td{font-weight:700;background:var(--navy-l);border-bottom:0}
 </div>
 <main id="main"><div class="empty">Chargement…</div></main>
 <script>
-console.info('[widget-bilan-annuel] v1 chargé');
+console.info('[widget-bilan-annuel] v2 chargé');
 const EXCLUS = ['annul','fusionn','report'];   // statuts d'action sans bilan à produire
 const SEUIL_ANONYMAT = 3;                      // en deçà, une moyenne révélerait une charge individuelle
 let DONNEES = null, ANNEE = null, VOLET = '', TRI = null, SANS_ACTIVITE = false;
@@ -300,7 +301,28 @@ function buildXlsx(sheets){                                  // sheets : [{ name
   return zipStore(files);
 }
 
+// ── Bouton « Accueil » (même code dans chaque widget) : renvoie vers la page d'accueil du document ──
+async function boutonAccueil(){
+  try {
+    const [secs, jeton] = await Promise.all([grist.docApi.fetchTable('_grist_Views_section'), grist.docApi.getAccessToken({ readOnly:true })]);
+    const i = (secs.options||[]).findIndex(o=>String(o||'').includes('widget-accueil'));   // la page est retrouvée par son widget
+    const page = i>=0 ? secs.parentId[i] : 42;
+    const doc = String(jeton.baseUrl||'').includes('/api/docs/') ? jeton.baseUrl.replace('/api/docs/', '/doc/').replace(/\/+$/, '') : '';
+    if(!doc) return;
+    const st = document.createElement('style');
+    st.textContent = ".pnf-accueil{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;font:700 12px 'DM Sans',sans-serif;color:var(--navy,#1B3A6B);background:var(--navy-l,#e8edf5);border:1px solid var(--border,#E0D8CC);border-radius:8px;padding:7px 11px;text-decoration:none;white-space:nowrap}.pnf-accueil:hover{background:var(--navy,#1B3A6B);color:#fff}.pnf-barre{background:#fff;border-bottom:1px solid var(--border,#E0D8CC);padding:8px 12px}";
+    document.head.appendChild(st);
+    const a = document.createElement('a');
+    a.className = 'pnf-accueil'; a.target = '_top'; a.href = doc + '/p/' + page;
+    a.title = "Retour à la page d'accueil"; a.textContent = '🏠 Accueil';
+    let barre = document.querySelector('.toolbar');
+    if(!barre){ barre = document.createElement('div'); barre.className = 'pnf-barre'; document.body.insertBefore(barre, document.body.firstChild); }
+    barre.insertBefore(a, barre.firstChild);
+  } catch(e) { console.warn('[accueil] bouton Accueil indisponible :', e); }
+}
+
 grist.ready({ requiredAccess:'full', columns:[] });
+boutonAccueil();
 grist.onRecords(() => charger());
 charger();
 </script>
