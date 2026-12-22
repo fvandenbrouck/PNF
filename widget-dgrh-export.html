@@ -11,7 +11,8 @@
 <!-- Version v1.4 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) (menu « Structure porteuse ») -->
 <!-- Version v1 : export Excel (.xlsx) des propositions d'actions de formation, avec filtres de lignes et choix des colonnes ; lecture seule, sans cotation ni instruction ; réservé à la DGRH, à la chefferie et aux propriétaires -->
 <!-- Version v1.6 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
-<!-- Version v1.7 : filtre « Périmètre » (Tous par défaut, Mon périmètre, DGRH, DS, DJEPVA ; structure porteuse ou associée) ; le menu « Structure porteuse » suit le périmètre choisi (remplace la limitation v1.4 au périmètre de l'utilisateur) -->
+<!-- Version v1.7 : filtre « Périmètre » (Tous par défaut, Mon périmètre, DGESCO, DGRH, DS, DJEPVA ; structure porteuse ou associée) ; le menu « Structure porteuse » suit le périmètre choisi (remplace la limitation v1.4 au périmètre de l'utilisateur) -->
+<!-- Version v1.8 : « Périmètre DGESCO » dans le filtre Périmètre (colonne Perimetre_Chefferie) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -144,7 +145,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.7 filtre Périmètre chargé');
+console.info('[widget-dgrh-export] v1.8 Périmètre DGESCO chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -243,10 +244,12 @@ function setF(k, v){ FE[k] = v; renderExportBody(); }
 function setFQ(v){ FE.q = v; clearTimeout(_qTimer); _qTimer = setTimeout(renderExportBody, 250); }
 function resetF(){ FE = newF(); renderExport(); }
 // Menu « Périmètre » : '' = tous, 'moi' = périmètre de l'utilisateur, 'p:<profil>' = colonne Perimetre_<profil> de Structures.
-const PERIM_PROFILS = ['DGRH', 'DS', 'DJEPVA'];
+// DGESCO = périmètre de la chefferie (identique à celui des responsables de suivi).
+const PERIM_PROFILS = ['Chefferie', 'DGRH', 'DS', 'DJEPVA'];
+const perimNom = pr => pr === 'Chefferie' ? 'DGESCO' : pr;
 const dansPerimetre = (id, v) => !v ? true : v === 'moi' ? inPerimId(id) : !!STRUCT[id] && STRUCT[id]['Perimetre_' + v.slice(2)] === true;
 const perimOptions = () => [...(PERIM_IDS ? [{ v:'moi', l:'Mon périmètre' }] : []),
-  ...PERIM_PROFILS.filter(pr => Object.values(STRUCT).some(r => 'Perimetre_' + pr in r)).map(pr => ({ v:'p:' + pr, l:'Périmètre ' + pr }))];
+  ...PERIM_PROFILS.filter(pr => Object.values(STRUCT).some(r => 'Perimetre_' + pr in r)).map(pr => ({ v:'p:' + pr, l:'Périmètre ' + perimNom(pr) }))];
 function setPerim(v){
   FE.perim = v;
   if (FE.structure && !dansPerimetre(Number(FE.structure), v)) FE.structure = '';
@@ -274,7 +277,7 @@ function filtersText(){
   if (f.q) out.push('Recherche : ' + f.q);
   if (f.axe) out.push('Axe : ' + clean((AXE[f.axe] || {}).libelle));
   if (f.action) out.push('Action : ' + (ACTION[f.action] ? 'Action ' + ACTION[f.action].num_action : f.action));
-  if (f.perim) out.push('Périmètre : ' + (f.perim === 'moi' ? 'mon périmètre' : f.perim.slice(2)));
+  if (f.perim) out.push('Périmètre : ' + (f.perim === 'moi' ? 'mon périmètre' : perimNom(f.perim.slice(2))));
   if (f.structure) out.push('Structure : ' + sCode(Number(f.structure)));
   if (f.modalite) out.push('Modalité : ' + modLib(Number(f.modalite)));
   if (f.format) out.push('Modalité pédagogique : ' + fmtLib(Number(f.format)));
