@@ -44,6 +44,7 @@
 <!-- Version v3.16 : fiche d'une proposition — onglet « Déposé / corrigé » renommé « Dépôt/Consolidation » (colonnes « Version déposée » / « Version consolidée ») ; onglet « Évaluation » renommé « Analyse » : message d'introduction, plus de note globale, de notes par bloc ni de pondérations, plus de case « Incompatibilité » ; seules les trois barres Complétude, Conformité et Alignement au schéma directeur sont conservées (guide d'amélioration, non chiffré) -->
 <!-- Version v3.15 : export CSV supprimé (redondant avec la vue Export DGRH : onglet, modèles partagés, code) ; liste des propositions réduite à N° / Déposée / Titre / Structure / Axe / Action / Statut (colonnes Cotation et Note retirées) ; accès ouvert à la classe Responsable_suivi comme à la Chefferie ; la DGRH a le même accès que la Chefferie (versement compris, qui lui était fermé en v3.13) ; Chefferie, Responsables de suivi et DGRH ne voient par défaut que les propositions des structures DGESCO, IGESR et DNE (les autres s'affichent en les choisissant dans le menu « Structure porteuse »), l'Owner voit tout -->
 <!-- Version v3.32 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
+<!-- Version v3.33 : « Périmètre DGESCO » dans le menu « Structure porteuse » (colonne Perimetre_Chefferie) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -186,7 +187,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 </div>
 <div id="toast"></div>
 <script>
-console.info('[widget-recueil-arbitrage] v3.32 structure associée et modalités pédagogiques multiples chargées');
+console.info('[widget-recueil-arbitrage] v3.33 Périmètre DGESCO chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -328,9 +329,9 @@ const isDefStruct = p => IS_OWNER || !refId(p.Structure_porteuse) || perim(p) ||
 // Menu « Périmètre » : '' = périmètre de l'utilisateur (Owner : toutes), 'all' = toutes les structures, 'p:<profil>' = périmètre d'un autre profil (colonne Perimetre_<profil>).
 const inPerimOf = (p, profil) => [refId(p.Structure_porteuse), assocId(p)].some(id => !!id && !!STRUCT[id] && STRUCT[id]['Perimetre_' + profil] === true);   // principale ou associée : visibilité seulement
 const perimOk = (p, v) => !v ? (!RESTRICT || isDefStruct(p)) : v === 'all' ? true : v.startsWith('p:') ? inPerimOf(p, v.slice(2)) : true;
-// Périmètres proposés (strictement) : « Mon périmètre », ceux des profils DGRH, DS et DJEPVA (colonne Perimetre_<profil> de Structures, si elle existe), « Tous périmètres confondus ».
-const PERIM_PROFILS = ['DGRH', 'DS', 'DJEPVA'];
-function perimOptions(){ return PERIM_PROFILS.filter(pr => Object.values(STRUCT).some(r => 'Perimetre_' + pr in r)).map(pr => ({ v:'p:' + pr, l:'Périmètre ' + pr })); }
+// Périmètres proposés (strictement) : « Mon périmètre », DGESCO (colonne Perimetre_Chefferie), ceux des profils DGRH, DS et DJEPVA (colonne Perimetre_<profil> de Structures, si elle existe), « Tous périmètres confondus ».
+const PERIM_PROFILS = ['Chefferie', 'DGRH', 'DS', 'DJEPVA'];
+function perimOptions(){ return PERIM_PROFILS.filter(pr => Object.values(STRUCT).some(r => 'Perimetre_' + pr in r)).map(pr => ({ v:'p:' + pr, l:'Périmètre ' + (pr === 'Chefferie' ? 'DGESCO' : pr) })); }
 const canTabs = () => droit('Instruire');                                       // onglet Instruction
 const canVerse = () => droit('Verser');                                         // onglet Versement
 const canInstruct = p => permis('Instruire', p);

@@ -13,6 +13,7 @@
 <!-- Version v1.6 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
 <!-- Version v1.7 : filtre « Périmètre » (Tous par défaut, Mon périmètre, DGESCO, DGRH, DS, DJEPVA ; structure porteuse ou associée) ; le menu « Structure porteuse » suit le périmètre choisi (remplace la limitation v1.4 au périmètre de l'utilisateur) -->
 <!-- Version v1.8 : « Périmètre DGESCO » dans le filtre Périmètre (colonne Perimetre_Chefferie) -->
+<!-- Version v1.9 : « Mon périmètre » proposé aussi à la chefferie (prise à tort pour un propriétaire depuis v1.4) et aux propriétaires (colonne Perimetre_Proprietaire) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -145,7 +146,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.8 Périmètre DGESCO chargé');
+console.info('[widget-dgrh-export] v1.9 Mon périmètre pour tous chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -489,11 +490,18 @@ async function start(){
   } finally { showLoader(false); }
 }
 // ---- Périmètre de l'utilisateur (choix « Mon périmètre » du filtre) ----
-// Colonne Perimetre_<classe> de la table
-// Structures (classe = Utilisateurs.ClasseNom). Pas de restriction pour l'Owner, pour une classe sans colonne de périmètre
-// (Referent_IGESR, Doyen, Public…) ni si la table n'est pas lisible : le menu garde alors toutes les structures.
-// Une classe qui lit toute la table Utilisateurs est l'Owner ou la Chefferie : elle est considérée comme Owner si elle peut lire
-// Modeles_export (table réservée à l'Owner et aux classes DGRH / DS / DJEPVA), sinon comme Chefferie.
+// Colonne Perimetre_<classe> de la table Structures (classe = Utilisateurs.ClasseNom). Pas de « Mon périmètre » pour une classe sans
+// colonne de périmètre ni si la table n'est pas lisible.
+// Une personne qui lit toute la table Utilisateurs est un propriétaire ou la Chefferie. Seul le propriétaire peut écrire dans
+// Parametres_recueil : une écriture sans changement de valeur les distingue (même méthode que l'Arbitrage et l'Import Excel).
+async function estOwner(){
+  try {
+    const r = toRows(await grist.docApi.fetchTable('Parametres_recueil')).find(x => x.cle === 'mode_versement');
+    if (!r) return false;
+    await grist.docApi.applyUserActions([['UpdateRecord', 'Parametres_recueil', r.id, { valeur: String(r.valeur ?? '') }]]);
+    return true;
+  } catch (e) { return false; }
+}
 let PERIM_IDS = null, PERIM_LABELS = null;
 function perimNorm(s){ return String(s||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
 async function resolvePerimeter(structRows){
@@ -501,7 +509,7 @@ async function resolvePerimeter(structRows){
   try{
     const u = await grist.docApi.fetchTable('Utilisateurs'); const n = (u.id||[]).length; let cls = '';
     if(n===1) cls = (u.ClasseNom||[])[0] || '';
-    else if(n>1){ try{ await grist.docApi.fetchTable('Modeles_export'); return; }catch(e){ cls = 'Chefferie'; } }
+    else if(n>1) cls = (await estOwner()) ? 'Proprietaire' : 'Chefferie';
     const col = 'Perimetre_' + cls;
     if(!cls || !structRows || !structRows.length || !(col in structRows[0])) return;
     const ok = structRows.filter(r=>r[col]===true);
