@@ -14,6 +14,7 @@
 <!-- Version v1.7 : filtre « Périmètre » (Tous par défaut, Mon périmètre, DGESCO, DGRH, DS, DJEPVA ; structure porteuse ou associée) ; le menu « Structure porteuse » suit le périmètre choisi (remplace la limitation v1.4 au périmètre de l'utilisateur) -->
 <!-- Version v1.8 : « Périmètre DGESCO » dans le filtre Périmètre (colonne Perimetre_Chefferie) -->
 <!-- Version v1.9 : « Mon périmètre » proposé aussi à la chefferie (prise à tort pour un propriétaire depuis v1.4) et aux propriétaires (colonne Perimetre_Proprietaire) -->
+<!-- Version v1.10 : pas de « Mon périmètre » pour les propriétaires (il couvre toutes les structures) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -146,7 +147,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.9 Mon périmètre pour tous chargé');
+console.info('[widget-dgrh-export] v1.10 sans Mon périmètre pour les propriétaires chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -490,8 +491,8 @@ async function start(){
   } finally { showLoader(false); }
 }
 // ---- Périmètre de l'utilisateur (choix « Mon périmètre » du filtre) ----
-// Colonne Perimetre_<classe> de la table Structures (classe = Utilisateurs.ClasseNom). Pas de « Mon périmètre » pour une classe sans
-// colonne de périmètre ni si la table n'est pas lisible.
+// Colonne Perimetre_<classe> de la table Structures (classe = Utilisateurs.ClasseNom). Pas de « Mon périmètre » pour les propriétaires,
+// pour une classe sans colonne de périmètre ni si la table n'est pas lisible.
 // Une personne qui lit toute la table Utilisateurs est un propriétaire ou la Chefferie. Seul le propriétaire peut écrire dans
 // Parametres_recueil : une écriture sans changement de valeur les distingue (même méthode que l'Arbitrage et l'Import Excel).
 async function estOwner(){
@@ -510,6 +511,7 @@ async function resolvePerimeter(structRows){
     const u = await grist.docApi.fetchTable('Utilisateurs'); const n = (u.id||[]).length; let cls = '';
     if(n===1) cls = (u.ClasseNom||[])[0] || '';
     else if(n>1) cls = (await estOwner()) ? 'Proprietaire' : 'Chefferie';
+    if(cls==='Proprietaire') return;                       // toutes les structures : « Mon périmètre » n'aurait pas d'objet
     const col = 'Perimetre_' + cls;
     if(!cls || !structRows || !structRows.length || !(col in structRows[0])) return;
     const ok = structRows.filter(r=>r[col]===true);
