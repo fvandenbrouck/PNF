@@ -11,6 +11,7 @@
 <!-- Version v1.4 : les menus « Structure » se limitent au périmètre de la classe de l'utilisateur (colonne Perimetre_<classe> de la table Structures) (menu « Structure porteuse ») -->
 <!-- Version v1 : export Excel (.xlsx) des propositions d'actions de formation, avec filtres de lignes et choix des colonnes ; lecture seule, sans cotation ni instruction ; réservé à la DGRH, à la chefferie et aux propriétaires -->
 <!-- Version v1.6 : bouton « Accueil » dans la barre d'outils, qui renvoie vers la page d'accueil du document -->
+<!-- Version v1.7 : filtre « Périmètre » (Tous par défaut, Mon périmètre, DGRH, DS, DJEPVA ; structure porteuse ou associée) ; le menu « Structure porteuse » suit le périmètre choisi (remplace la limitation v1.4 au périmètre de l'utilisateur) -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -143,7 +144,7 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.6 structure associée et modalités pédagogiques multiples chargées');
+console.info('[widget-dgrh-export] v1.7 filtre Périmètre chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
@@ -153,7 +154,7 @@ const ARR = [['Arr_besoins','Évaluation préalable des besoins (art. 2)'],['Arr
 /* ============================== état ============================== */
 let P = [], STRUCT = {}, AXE = {}, ACTION = {}, MODALITE = {}, FORMAT = {}, PUBLIC = {}, ANNEE = {}, PARAMS = {}, PERIODES = [];
 let REPCOL = 'Report_d_une_action_prevue_initialement_au_PNF_de_l_annee_N_1', RELOAD_TIMER = null, ALLOWED = false;
-const newF = () => ({ q:'', axe:'', action:'', structure:'', modalite:'', format:'', periode:'', du:'', au:'' });
+const newF = () => ({ q:'', perim:'', axe:'', action:'', structure:'', modalite:'', format:'', periode:'', du:'', au:'' });
 let FE = newF();
 let EX = { cols:new Set(), fmt:{ headers:'labels', listSep:' | ', dateXls:true }, excluded:new Set(), preset:'std-corrigees' };
 
@@ -227,6 +228,7 @@ function matches(p, f){
   if (f.q && !norm([p.id, p.C_Titre || p.Titre, p.C_Email_contact || p.Email_contact, ...structsDe(p).map(sCode), p.C_Objectifs || p.Objectifs].join(' ')).includes(norm(f.q))) return false;
   if (f.axe && String(axeOf(act)) !== f.axe) return false;
   if (f.action && String(act) !== f.action) return false;
+  if (f.perim && !structsDe(p).some(id => dansPerimetre(id, f.perim))) return false;
   if (f.structure && !structsDe(p).map(String).includes(f.structure)) return false;
   if (f.modalite && String(refCur(p, 'C_Modalite', 'Modalite')) !== f.modalite) return false;
   if (f.format && !cFormats(p).map(String).includes(f.format)) return false;
@@ -240,14 +242,25 @@ let _qTimer = null;
 function setF(k, v){ FE[k] = v; renderExportBody(); }
 function setFQ(v){ FE.q = v; clearTimeout(_qTimer); _qTimer = setTimeout(renderExportBody, 250); }
 function resetF(){ FE = newF(); renderExport(); }
+// Menu « Périmètre » : '' = tous, 'moi' = périmètre de l'utilisateur, 'p:<profil>' = colonne Perimetre_<profil> de Structures.
+const PERIM_PROFILS = ['DGRH', 'DS', 'DJEPVA'];
+const dansPerimetre = (id, v) => !v ? true : v === 'moi' ? inPerimId(id) : !!STRUCT[id] && STRUCT[id]['Perimetre_' + v.slice(2)] === true;
+const perimOptions = () => [...(PERIM_IDS ? [{ v:'moi', l:'Mon périmètre' }] : []),
+  ...PERIM_PROFILS.filter(pr => Object.values(STRUCT).some(r => 'Perimetre_' + pr in r)).map(pr => ({ v:'p:' + pr, l:'Périmètre ' + pr }))];
+function setPerim(v){
+  FE.perim = v;
+  if (FE.structure && !dansPerimetre(Number(FE.structure), v)) FE.structure = '';
+  renderExport();                                        // le menu « Structure porteuse » suit le périmètre
+}
 function filterPanel(){
   const f = FE;
-  const structIds = [...new Set(P.flatMap(structsDe).filter(inPerimId))].sort((a, b) => sCode(a).localeCompare(sCode(b), 'fr', { numeric:true }));
+  const structIds = [...new Set(P.flatMap(structsDe).filter(id => dansPerimetre(id, f.perim)))].sort((a, b) => sCode(a).localeCompare(sCode(b), 'fr', { numeric:true }));
   const acts = Object.values(ACTION).sort((a, b) => a.num_action - b.num_action);
   return `<div class="grid-f">
     <div class="fld"><label>Recherche</label><input type="text" value="${esc(f.q)}" placeholder="Titre, structure, adresse…" oninput="setFQ(this.value)"></div>
     <div class="fld"><label>Axe</label><select onchange="setF('axe',this.value)"><option value="">Tous</option>${Object.values(AXE).map(a => opt(a.id, clean(a.libelle), f.axe)).join('')}</select></div>
     <div class="fld"><label>Action</label><select onchange="setF('action',this.value)"><option value="">Toutes</option>${acts.map(a => opt(a.id, 'Action ' + a.num_action, f.action)).join('')}</select></div>
+    <div class="fld"><label>Périmètre</label><select onchange="setPerim(this.value)"><option value="">Tous périmètres confondus</option>${perimOptions().map(x => opt(x.v, x.l, f.perim)).join('')}</select></div>
     <div class="fld"><label>Structure porteuse</label><select onchange="setF('structure',this.value)"><option value="">Toutes</option>${structIds.map(s => opt(s, sCode(s), f.structure)).join('')}</select></div>
     <div class="fld"><label>Modalité</label><select onchange="setF('modalite',this.value)"><option value="">Toutes</option>${Object.values(MODALITE).map(m => opt(m.id, clean(m.libelle), f.modalite)).join('')}</select></div>
     <div class="fld"><label>Modalité pédagogique</label><select onchange="setF('format',this.value)"><option value="">Toutes</option>${Object.values(FORMAT).map(m => opt(m.id, clean(m.libelle), f.format)).join('')}</select></div>
@@ -261,6 +274,7 @@ function filtersText(){
   if (f.q) out.push('Recherche : ' + f.q);
   if (f.axe) out.push('Axe : ' + clean((AXE[f.axe] || {}).libelle));
   if (f.action) out.push('Action : ' + (ACTION[f.action] ? 'Action ' + ACTION[f.action].num_action : f.action));
+  if (f.perim) out.push('Périmètre : ' + (f.perim === 'moi' ? 'mon périmètre' : f.perim.slice(2)));
   if (f.structure) out.push('Structure : ' + sCode(Number(f.structure)));
   if (f.modalite) out.push('Modalité : ' + modLib(Number(f.modalite)));
   if (f.format) out.push('Modalité pédagogique : ' + fmtLib(Number(f.format)));
@@ -471,8 +485,8 @@ async function start(){
     document.getElementById('page').innerHTML = `<div class="empty"><p>Lecture impossible</p><span>Vos droits ne permettent pas de lire les propositions. Contactez la chefferie. (${esc(e.message || e)})</span></div>`;
   } finally { showLoader(false); }
 }
-// ---- Périmètre des menus « Structure » ----
-// Chaque utilisateur ne voit dans les menus « Structure » que les structures de son périmètre : colonne Perimetre_<classe> de la table
+// ---- Périmètre de l'utilisateur (choix « Mon périmètre » du filtre) ----
+// Colonne Perimetre_<classe> de la table
 // Structures (classe = Utilisateurs.ClasseNom). Pas de restriction pour l'Owner, pour une classe sans colonne de périmètre
 // (Referent_IGESR, Doyen, Public…) ni si la table n'est pas lisible : le menu garde alors toutes les structures.
 // Une classe qui lit toute la table Utilisateurs est l'Owner ou la Chefferie : elle est considérée comme Owner si elle peut lire
