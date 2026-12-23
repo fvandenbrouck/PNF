@@ -15,6 +15,7 @@
 <!-- Version v1.8 : « Périmètre DGESCO » dans le filtre Périmètre (colonne Perimetre_Chefferie) -->
 <!-- Version v1.9 : « Mon périmètre » proposé aussi à la chefferie (prise à tort pour un propriétaire depuis v1.4) et aux propriétaires (colonne Perimetre_Proprietaire) -->
 <!-- Version v1.10 : pas de « Mon périmètre » pour les propriétaires (il couvre toutes les structures) -->
+<!-- Version v1.11 : filtre « Statut d'instruction » (Tous par défaut) pour n'exporter que les propositions retenues ; le statut n'est pas une colonne du fichier ; filtre masqué si le statut n'est pas lisible -->
 <script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
 <link href="fonts/fonts.css" rel="stylesheet">
 <style>
@@ -147,17 +148,22 @@ table.t tbody tr.clickable:hover { background:var(--navy-l); }
 <div id="loader"><div class="spinner"></div><p>Chargement des propositions…</p></div>
 <div id="toast"></div>
 <script>
-console.info('[widget-dgrh-export] v1.10 sans Mon périmètre pour les propriétaires chargé');
+console.info('[widget-dgrh-export] v1.11 filtre par statut chargé');
 
 /* ============================== constantes ============================== */
 const PROP = 'Propositions_PNF';
+// Mêmes statuts que l'Arbitrage ; un statut vide vaut « Reçue ».
+const STATUTS = ['Reçue', "En cours d'instruction", 'Retenue', 'Refusée', 'Fusionnée'];
+const statutOf = p => p.Statut_instruction || 'Reçue';
+// Colonne absente des données (droits de lecture) : pas de filtre, plutôt que de tout montrer comme « Reçue ».
+const statutLisible = () => P.some(p => typeof p.Statut_instruction === 'string');
 const PARCOURS_LIB = { 'Magistère':1, 'Mentor':1 };
 const ARR = [['Arr_besoins','Évaluation préalable des besoins (art. 2)'],['Arr_apports','Apports théoriques et pratiques (art. 2, 1°)'],['Arr_activite','Séquences de mise en activité (art. 2, 2°)'],['Arr_acquis','Évaluation des acquis (art. 2, 3°)'],['Arr_prerequis','Prérequis précisés (art. 3, 2°)'],['Arr_programme','Programme et séquencement (art. 3, 4° et 5°)']];
 
 /* ============================== état ============================== */
 let P = [], STRUCT = {}, AXE = {}, ACTION = {}, MODALITE = {}, FORMAT = {}, PUBLIC = {}, ANNEE = {}, PARAMS = {}, PERIODES = [];
 let REPCOL = 'Report_d_une_action_prevue_initialement_au_PNF_de_l_annee_N_1', RELOAD_TIMER = null, ALLOWED = false;
-const newF = () => ({ q:'', perim:'', axe:'', action:'', structure:'', modalite:'', format:'', periode:'', du:'', au:'' });
+const newF = () => ({ q:'', statut:'', perim:'', axe:'', action:'', structure:'', modalite:'', format:'', periode:'', du:'', au:'' });
 let FE = newF();
 let EX = { cols:new Set(), fmt:{ headers:'labels', listSep:' | ', dateXls:true }, excluded:new Set(), preset:'std-corrigees' };
 
@@ -229,6 +235,7 @@ async function checkAccess(){
 function matches(p, f){
   const act = refCur(p, 'C_Action_SD', 'Action_SD');
   if (f.q && !norm([p.id, p.C_Titre || p.Titre, p.C_Email_contact || p.Email_contact, ...structsDe(p).map(sCode), p.C_Objectifs || p.Objectifs].join(' ')).includes(norm(f.q))) return false;
+  if (f.statut && statutOf(p) !== f.statut) return false;
   if (f.axe && String(axeOf(act)) !== f.axe) return false;
   if (f.action && String(act) !== f.action) return false;
   if (f.perim && !structsDe(p).some(id => dansPerimetre(id, f.perim))) return false;
@@ -263,6 +270,7 @@ function filterPanel(){
   const acts = Object.values(ACTION).sort((a, b) => a.num_action - b.num_action);
   return `<div class="grid-f">
     <div class="fld"><label>Recherche</label><input type="text" value="${esc(f.q)}" placeholder="Titre, structure, adresse…" oninput="setFQ(this.value)"></div>
+    ${statutLisible() ? `<div class="fld"><label>Statut d'instruction</label><select id="f-statut" onchange="setF('statut',this.value)"><option value="">Tous les statuts</option>${STATUTS.map(x => opt(x, x, f.statut)).join('')}</select></div>` : ''}
     <div class="fld"><label>Axe</label><select onchange="setF('axe',this.value)"><option value="">Tous</option>${Object.values(AXE).map(a => opt(a.id, clean(a.libelle), f.axe)).join('')}</select></div>
     <div class="fld"><label>Action</label><select onchange="setF('action',this.value)"><option value="">Toutes</option>${acts.map(a => opt(a.id, 'Action ' + a.num_action, f.action)).join('')}</select></div>
     <div class="fld"><label>Périmètre</label><select onchange="setPerim(this.value)"><option value="">Tous périmètres confondus</option>${perimOptions().map(x => opt(x.v, x.l, f.perim)).join('')}</select></div>
@@ -277,6 +285,7 @@ function filterPanel(){
 function filtersText(){
   const f = FE, out = [];
   if (f.q) out.push('Recherche : ' + f.q);
+  if (f.statut) out.push('Statut : ' + f.statut);
   if (f.axe) out.push('Axe : ' + clean((AXE[f.axe] || {}).libelle));
   if (f.action) out.push('Action : ' + (ACTION[f.action] ? 'Action ' + ACTION[f.action].num_action : f.action));
   if (f.perim) out.push('Périmètre : ' + (f.perim === 'moi' ? 'mon périmètre' : perimNom(f.perim.slice(2))));

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PNF — Accueil</title>
+<!-- Version v11 : deux séries de vidéos sur l'Arbitrage (lignes videoarb_dir_… pour la DGRH, la DS et la DJEPVA ; videoarb_bur_… pour la chefferie et les responsables de suivi) ; les propriétaires voient toutes les vidéos -->
 <!-- Version v1 : page d'accueil qui dirige vers les vues, avec des cartes adaptées au profil (Public, Doyen, Référent IGÉSR) -->
 <!-- Version v2 : carte « Déposer une proposition » jusqu'au 31 janvier 2027 inclus ; le lien du formulaire est un réglage du widget dans le document Grist, pas dans ce dépôt public -->
 <!-- Version v3 : versions « Chefferie du bureau de la formation » et « Chargées et chargés d'études du bureau de la formation », avec les cartes de leurs vues -->
@@ -54,6 +55,7 @@ a.card:hover, a.card:focus-visible { transform:translateY(-2px); box-shadow:0 8p
 .reglage input { font:inherit; width:100%; padding:7px 9px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px; }
 .reglage button { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--navy); background:var(--navy); color:#fff; cursor:pointer; }
 .videos { margin-top:34px; }
+.videos .serie + .serie { margin-top:34px; }
 .videos h3 { font-family:'Fraunces',serif; font-weight:500; font-size:20px; margin-bottom:4px; }
 .videos .sous { font-size:13px; color:var(--ink2); margin-bottom:16px; }
 .vgrid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px; }
@@ -92,12 +94,12 @@ a.video:hover, a.video:focus-visible { transform:translateY(-2px); box-shadow:0 
     <input id="lien-depot" type="url" placeholder="https://grist.numerique.gouv.fr/…/forms/…">
     <button id="lien-ok">Appliquer</button>
     <div id="lien-etat"></div>
-    <p style="margin-top:14px">Les liens des tutoriels vidéo se renseignent dans la table <b>Parametres_recueil</b> : une ligne <code>video_…</code> par vidéo, avec le lien dans la colonne « valeur » et « Titre | Synthèse | icône » dans la colonne « description ». Les vidéos sont classées par clé (<code>video_00_…</code>, <code>video_01_…</code>) ; une valeur vide masque la vidéo.</p>
+    <p style="margin-top:14px">Les liens des vidéos se renseignent dans la table <b>Parametres_recueil</b> : une ligne par vidéo, de clé <code>video_…</code> (tutoriels), <code>videoarb_bur_…</code> (Arbitrage, chefferie et responsables de suivi) ou <code>videoarb_dir_…</code> (Arbitrage, DGRH, DS et DJEPVA), avec le lien dans la colonne « valeur » et « Titre | Synthèse | icône » dans la colonne « description ». Les vidéos sont classées par clé (<code>video_00_…</code>, <code>videoarb_dir_1</code>…) ; une valeur vide masque la vidéo.</p>
   </details>
 </main>
 
 <script>
-console.info('[widget-accueil] v10 chargé');
+console.info('[widget-accueil] v11 chargé');
 const CONSULTATION = ['Doyen','Referent_IGESR'];
 const SUIVI = ['Responsable_suivi','Chefferie'];
 const DIRECTIONS = ['DGRH','DS','DJEPVA'];
@@ -115,8 +117,16 @@ const DROITS_DEFAUT = {
   DS:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true },
   DJEPVA:{ Visualiser:true, Consolider:true, Instruire:true, Importer:true } };
 
-// Tutoriels vidéo : décrits dans la table Parametres_recueil (lignes video_…), visibles par la chefferie et les responsables de suivi.
-const PROFILS_VIDEOS = ['Chefferie','Responsable_suivi'];   // le propriétaire du document a la version Chefferie
+// Vidéos : décrites dans la table Parametres_recueil, une ligne par vidéo ; le préfixe de la clé donne la série, donc le public.
+// Les propriétaires (du document Grist, ou de classe Proprietaire) voient toutes les séries.
+const SERIES_VIDEOS = [
+  { prefixe:'video_', profils:SUIVI, titre:'Tutoriels vidéo',
+    sous:'Des démonstrations courtes des gestes du quotidien.', note:'Vidéos sans bande son.' },
+  { prefixe:'videoarb_bur_', profils:SUIVI, titre:'Arbitrage pas à pas · chefferie et responsables de suivi',
+    sous:'Consulter, consolider, instruire, fusionner et verser les propositions.', note:'Avec voix de synthèse et sous-titres.' },
+  { prefixe:'videoarb_dir_', profils:DIRECTIONS, titre:'Arbitrage pas à pas · DGRH, DS et DJEPVA',
+    sous:'Consulter, consolider, instruire et fusionner les propositions de votre périmètre.', note:'Avec voix de synthèse et sous-titres.' },
+];
 
 // Une carte par vue, dans l'ordre d'affichage. « widget » (ou « nom ») sert à retrouver la page Grist ; « page » est l'identifiant de secours.
 const VUES = [
@@ -160,21 +170,24 @@ async function lienEnregistre(){ try { return await grist.getOption('lienDepot')
 // Les liens sont des lignes de la table Parametres_recueil (cle / valeur / description), modifiable par les propriétaires.
 const TABLE_PARAMS = 'Parametres_recueil', CLE_DEPOT = 'lien_depot';
 let LIGNES_PARAMS = {};   // cle -> numéro de ligne
+let MODE_PARAM = null;    // ligne « mode_versement », sert à reconnaître un propriétaire
 const COULEURS = ['turquoise','lilas','peach','strawberry'];
 async function lireParametres(){
   const rows = await fetchSafe(TABLE_PARAMS);
   LIGNES_PARAMS = Object.fromEntries(rows.map(r=>[r.cle, r.id]));
   const val = Object.fromEntries(rows.map(r=>[r.cle, String(r.valeur||'').trim()]));
   const optDepot = await lienEnregistre();
-  // Vidéos : toutes les lignes video_… de la table, dans l'ordre des clés (video_00_…, video_01_…).
-  // description = « Titre | Synthèse | icône » (synthèse et icône facultatives) ; le numéro est celui qui suit « video_ » dans la clé.
-  const videos = rows.filter(r=>String(r.cle||'').startsWith('video_')).sort((a,b)=>String(a.cle).localeCompare(String(b.cle), 'fr', { numeric:true }))
+  // Vidéos : les lignes dont la clé commence par le préfixe d'une série, dans l'ordre des clés (video_00_…, video_01_…).
+  // description = « Titre | Synthèse | icône » (synthèse et icône facultatives) ; le numéro est le premier nombre de la clé.
+  const videos = SERIES_VIDEOS.map(serie=>({ ...serie, videos: rows.filter(r=>String(r.cle||'').startsWith(serie.prefixe))
+    .sort((a,b)=>String(a.cle).localeCompare(String(b.cle), 'fr', { numeric:true }))
     .map((r,i)=>{
       const [titre, texte, icon] = String(r.description||'').split('|').map(x=>x.trim());
-      const num = (/^video_(\d+)/.exec(r.cle)||[])[1];
+      const num = (/(\d+)/.exec(r.cle)||[])[1];
       return { id: r.cle, num: num!==undefined ? num.padStart(2,'0') : String(i+1).padStart(2,'0'), icon: icon || '🎬', couleur: COULEURS[i % COULEURS.length],
-        titre: titre || String(r.cle).slice(6).replace(/_/g,' '), texte: texte || '', lien: String(r.valeur||'').trim() };
-    });
+        titre: titre || String(r.cle).slice(serie.prefixe.length).replace(/_/g,' '), texte: texte || '', lien: String(r.valeur||'').trim() };
+    }) }));
+  MODE_PARAM = rows.find(r=>r.cle==='mode_versement') || null;
   return { depot: val[CLE_DEPOT] || optDepot || '', videos };
 }
 async function ecrireParametres(valeurs){   // valeurs : { cle: { valeur, description } }
@@ -218,16 +231,28 @@ async function fetchSafe(name){ try { return toRows(await grist.docApi.fetchTabl
 // Seul un lien du serveur de fichiers de l'État est accepté.
 function lienVideoValide(v){ try { const u = new URL(String(v||'').trim()); return u.protocol==='https:' && u.hostname==='fichiers.numerique.gouv.fr' ? u.href : ''; } catch(e) { return ''; } }
 
-function afficherVideos(videos, cls){
+function afficherVideos(series, cls, voitTout){
   const zone = document.getElementById('videos');
-  const vues = videos.filter(v=>lienVideoValide(v.lien));
-  if(!PROFILS_VIDEOS.includes(cls) || !vues.length){ zone.hidden = true; zone.innerHTML = ''; return; }
-  zone.hidden = false;
-  zone.innerHTML = `<h3>Tutoriels vidéo</h3><p class="sous">Des démonstrations courtes des gestes du quotidien. Un clic ouvre la vidéo dans un nouvel onglet (connexion à Fichiers possible).</p>`
-    + `<div class="vgrid">` + vues.map(v=>`<a class="video" href="${esc(lienVideoValide(v.lien))}" target="_blank" rel="noopener">`
-      + `<div class="vignette ${v.couleur}"><span class="num">${v.num}</span><span class="pic">${v.icon}</span><span class="play">▶</span></div>`
+  const blocs = series.filter(s=>voitTout || s.profils.includes(cls))
+    .map(s=>({ ...s, videos: s.videos.filter(v=>lienVideoValide(v.lien)) })).filter(s=>s.videos.length);
+  zone.hidden = !blocs.length;
+  zone.innerHTML = blocs.map(s=>`<div class="serie"><h3>${esc(s.titre)}</h3><p class="sous">${esc(s.sous)} Un clic ouvre la vidéo dans un nouvel onglet (connexion à Fichiers possible).</p>`
+    + `<div class="vgrid">` + s.videos.map(v=>`<a class="video" href="${esc(lienVideoValide(v.lien))}" target="_blank" rel="noopener">`
+      + `<div class="vignette ${v.couleur}"><span class="num">${v.num}</span><span class="pic">${esc(v.icon)}</span><span class="play">▶</span></div>`
       + `<div class="corps"><h4>${esc(v.titre)}</h4>${v.texte ? `<p>${esc(v.texte)}</p>` : ''}<span class="go">Voir la vidéo ↗</span></div></a>`).join('') + `</div>`
-    + `<p class="muet">Vidéos sans bande son.</p>`;
+    + `<p class="muet">${esc(s.note)}</p></div>`).join('');
+}
+
+// Propriétaire : classe Proprietaire, ou propriétaire du document Grist. Parametres_recueil n'est modifiable que par
+// ce dernier (ACL) : une écriture sans changement n'aboutit que pour lui (même méthode que la vue Arbitrage).
+let PROPRIETAIRE_DOC = null;
+async function estProprietaire(){
+  const rows = await fetchSafe('Utilisateurs');
+  if(rows.length === 1) return rows[0].ClasseNom === 'Proprietaire';
+  if(!rows.length || !MODE_PARAM) return false;
+  if(PROPRIETAIRE_DOC === null) PROPRIETAIRE_DOC = grist.docApi.applyUserActions([['UpdateRecord', TABLE_PARAMS, MODE_PARAM.id, { valeur: String(MODE_PARAM.valeur ?? '') }]])
+    .then(()=>true, ()=>false);
+  return PROPRIETAIRE_DOC;
 }
 
 // Un compte qui lit toute la table des utilisateurs est la chefferie (ou un propriétaire, qui lit les mêmes données) :
@@ -273,7 +298,7 @@ async function loadData(){
   const [moi, pages, doc, params] = await Promise.all([profil(), pagesDuDocument(), adresseDocument(), lireParametres()]);
   const lien = params.depot, liensV = params.videos;
   afficherDepot(lien, moi==='Chefferie');
-  afficherVideos(liensV, moi);
+  afficherVideos(liensV, moi, await estProprietaire());
   const cls = moi, droits = await droitsRecueil(cls);
   document.getElementById('kicker').textContent = 'Pilotage PNF · ' + LIBELLES[cls];
   const vues = VUES.filter(v=>v.droit ? droits[v.droit]===true : v.profils.includes(cls));
