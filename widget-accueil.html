@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PNF — Accueil</title>
 <!-- Version v11 : deux séries de vidéos sur l'Arbitrage (lignes videoarb_dir_… pour la DGRH, la DS et la DJEPVA ; videoarb_bur_… pour la chefferie et les responsables de suivi) ; les propriétaires voient toutes les vidéos -->
+<!-- Version v12 : les vidéos sont hébergées dans le dossier videos/ du dépôt GitHub (les liens Fichiers restent acceptés) -->
 <!-- Version v1 : page d'accueil qui dirige vers les vues, avec des cartes adaptées au profil (Public, Doyen, Référent IGÉSR) -->
 <!-- Version v2 : carte « Déposer une proposition » jusqu'au 31 janvier 2027 inclus ; le lien du formulaire est un réglage du widget dans le document Grist, pas dans ce dépôt public -->
 <!-- Version v3 : versions « Chefferie du bureau de la formation » et « Chargées et chargés d'études du bureau de la formation », avec les cartes de leurs vues -->
@@ -99,7 +100,7 @@ a.video:hover, a.video:focus-visible { transform:translateY(-2px); box-shadow:0 
 </main>
 
 <script>
-console.info('[widget-accueil] v11 chargé');
+console.info('[widget-accueil] v12 chargé');
 const CONSULTATION = ['Doyen','Referent_IGESR'];
 const SUIVI = ['Responsable_suivi','Chefferie'];
 const DIRECTIONS = ['DGRH','DS','DJEPVA'];
@@ -228,15 +229,22 @@ function esc(v){ return String(v??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'
 function toRows(t){ if(!t||!t.id) return []; const cols=Object.keys(t); return t.id.map((_,i)=>Object.fromEntries(cols.map(c=>[c,t[c][i]]))); }
 async function fetchSafe(name){ try { return toRows(await grist.docApi.fetchTable(name)); } catch(e) { console.warn('[accueil] table inaccessible :', name, e); return []; } }
 
-// Seul un lien du serveur de fichiers de l'État est accepté.
-function lienVideoValide(v){ try { const u = new URL(String(v||'').trim()); return u.protocol==='https:' && u.hostname==='fichiers.numerique.gouv.fr' ? u.href : ''; } catch(e) { return ''; } }
+// Seuls sont acceptés les vidéos du dossier videos/ de ce dépôt et les liens du serveur de fichiers de l'État.
+function lienVideoValide(v){
+  try {
+    const u = new URL(String(v||'').trim());
+    const ok = u.protocol==='https:' && (u.hostname==='fichiers.numerique.gouv.fr'
+      || (u.hostname==='fvandenbrouck.github.io' && u.pathname.startsWith('/PNF/videos/') && u.pathname.endsWith('.mp4')));
+    return ok ? u.href : '';
+  } catch(e) { return ''; }
+}
 
 function afficherVideos(series, cls, voitTout){
   const zone = document.getElementById('videos');
   const blocs = series.filter(s=>voitTout || s.profils.includes(cls))
     .map(s=>({ ...s, videos: s.videos.filter(v=>lienVideoValide(v.lien)) })).filter(s=>s.videos.length);
   zone.hidden = !blocs.length;
-  zone.innerHTML = blocs.map(s=>`<div class="serie"><h3>${esc(s.titre)}</h3><p class="sous">${esc(s.sous)} Un clic ouvre la vidéo dans un nouvel onglet (connexion à Fichiers possible).</p>`
+  zone.innerHTML = blocs.map(s=>`<div class="serie"><h3>${esc(s.titre)}</h3><p class="sous">${esc(s.sous)} Un clic ouvre la vidéo dans un nouvel onglet.</p>`
     + `<div class="vgrid">` + s.videos.map(v=>`<a class="video" href="${esc(lienVideoValide(v.lien))}" target="_blank" rel="noopener">`
       + `<div class="vignette ${v.couleur}"><span class="num">${v.num}</span><span class="pic">${esc(v.icon)}</span><span class="play">▶</span></div>`
       + `<div class="corps"><h4>${esc(v.titre)}</h4>${v.texte ? `<p>${esc(v.texte)}</p>` : ''}<span class="go">Voir la vidéo ↗</span></div></a>`).join('') + `</div>`
